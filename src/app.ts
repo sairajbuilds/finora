@@ -10,6 +10,7 @@ import goalRoutes from "./routes/goal.routes.js";
 import wealthRoutes from "./routes/wealth.routes.js";
 import dashboardRoutes from "./routes/dashboard.routes.js";
 import feedbackRoutes from "./routes/feedback.routes.js";
+import adminRoutes from "./routes/admin.routes.js";
 
 const app: Express = express();
 
@@ -39,6 +40,7 @@ app.use("/api/v1/goals", goalRoutes);
 app.use("/api/v1/wealth", wealthRoutes);
 app.use("/api/v1/dashboard", dashboardRoutes);
 app.use("/api/v1/feedback", feedbackRoutes);
+app.use("/api/v1/admin", adminRoutes);
 
 app.get("/api/v1/health", (_req, res) => {
   res.status(200).json({
