@@ -8,6 +8,7 @@ import transactionRoutes from "./routes/transaction.routes.js";
 import habitRoutes from "./routes/habit.routes.js";
 import goalRoutes from "./routes/goal.routes.js";
 import wealthRoutes from "./routes/wealth.routes.js";
+import dashboardRoutes from "./routes/dashboard.routes.js";
 
 const app: Express = express();
 
@@ -35,6 +36,7 @@ app.use("/api/v1/transactions", transactionRoutes);
 app.use("/api/v1/habits", habitRoutes);
 app.use("/api/v1/goals", goalRoutes);
 app.use("/api/v1/wealth", wealthRoutes);
+app.use("/api/v1/dashboard", dashboardRoutes);
 
 app.get("/api/v1/health", (_req, res) => {
   res.status(200).json({
