@@ -1,14 +1,14 @@
-import express from "express";
+import express, { type Express } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 
-const app = express();
+import authRoutes from "./routes/auth.routes.js";
 
-// Security headers
+const app: Express = express();
+
 app.use(helmet());
 
-// CORS configuration
 app.use(
   cors({
     origin: process.env.CLIENT_URL,
@@ -16,10 +16,8 @@ app.use(
   })
 );
 
-// Parse JSON request bodies
 app.use(express.json({ limit: "10kb" }));
 
-// Rate limiting
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 100,
@@ -28,9 +26,9 @@ const limiter = rateLimit({
 });
 
 app.use("/api", limiter);
+app.use("/api/v1/auth", authRoutes);
 
-// Health check
-app.get("/api/v1/health", (req, res) => {
+app.get("/api/v1/health", (_req, res) => {
   res.status(200).json({
     success: true,
     message: "Finora API is running",
