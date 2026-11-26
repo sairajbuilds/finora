@@ -1,6 +1,7 @@
 
 import type { RequestHandler } from "express";
 import { Types } from "mongoose";
+
 import {
   transactionQuerySchema,
 } from "../validators/transaction.validator.js";
@@ -16,6 +17,18 @@ import type {
   TransactionQueryInput,
 } from "../validators/transaction.validator.js";
 
+import { toPaise, fromPaise } from "../utils/money.js";
+
+// Convert database transaction into API response format.
+const serializeTransaction = (transaction: ITransaction) => {
+  const { amountPaise, ...rest } = transaction.toObject();
+
+  return {
+    ...rest,
+    amount: fromPaise(amountPaise),
+  };
+};
+
 // CREATE TRANSACTION
 export const createTransaction: RequestHandler = async (
   req,
@@ -28,16 +41,20 @@ export const createTransaction: RequestHandler = async (
     }
 
     const data = req.body as CreateTransactionInput;
+    const { amount, ...fields } = data;
 
     const transaction = await Transaction.create({
-      ...data,
+      ...fields,
+      amountPaise: toPaise(amount),
       user: req.user._id,
     });
 
     res.status(201).json({
       success: true,
       message: "Transaction created successfully",
-      data: { transaction },
+      data: {
+        transaction: serializeTransaction(transaction),
+      },
     });
   } catch (error: unknown) {
     console.error("Create transaction error:", error);
@@ -81,16 +98,16 @@ export const getTransactions: RequestHandler = async (
     } = parsed.data as TransactionQueryInput;
 
     const filter: {
-        user: Types.ObjectId;
-        type?: "income" | "expense";
-        category?: string;
-        date?: {
+      user: Types.ObjectId;
+      type?: "income" | "expense";
+      category?: string;
+      date?: {
         $gte?: Date;
         $lte?: Date;
+      };
+    } = {
+      user: req.user._id,
     };
-} = {
-  user: req.user._id,
-};
 
     if (type) filter.type = type;
     if (category) filter.category = category;
@@ -109,9 +126,10 @@ export const getTransactions: RequestHandler = async (
       lowest: 1,
     };
 
-    const sortField = sort === "highest" || sort === "lowest"
-      ? "amount"
-      : "date";
+    const sortField =
+      sort === "highest" || sort === "lowest"
+        ? "amountPaise"
+        : "date";
 
     const skip = (page - 1) * limit;
 
@@ -127,7 +145,7 @@ export const getTransactions: RequestHandler = async (
     res.status(200).json({
       success: true,
       data: {
-        transactions,
+        transactions: transactions.map(serializeTransaction),
         pagination: {
           total,
           page,
@@ -158,15 +176,7 @@ export const getTransaction: RequestHandler = async (
 
     const id = req.params.id;
 
-if (typeof id !== "string") {
-  res.status(400).json({
-    success: false,
-    message: "Invalid transaction ID",
-  });
-  return;
-}
-
-    if (!Types.ObjectId.isValid(id)) {
+    if (typeof id !== "string" || !Types.ObjectId.isValid(id)) {
       res.status(400).json({
         success: false,
         message: "Invalid transaction ID",
@@ -189,7 +199,9 @@ if (typeof id !== "string") {
 
     res.status(200).json({
       success: true,
-      data: { transaction },
+      data: {
+        transaction: serializeTransaction(transaction),
+      },
     });
   } catch (error: unknown) {
     console.error("Get transaction error:", error);
@@ -213,15 +225,7 @@ export const updateTransaction: RequestHandler = async (
 
     const id = req.params.id;
 
-if (typeof id !== "string") {
-  res.status(400).json({
-    success: false,
-    message: "Invalid transaction ID",
-  });
-  return;
-}
-
-    if (!Types.ObjectId.isValid(id)) {
+    if (typeof id !== "string" || !Types.ObjectId.isValid(id)) {
       res.status(400).json({
         success: false,
         message: "Invalid transaction ID",
@@ -230,13 +234,21 @@ if (typeof id !== "string") {
     }
 
     const data = req.body as UpdateTransactionInput;
+    const { amount, ...fields } = data;
+
+    const updates = {
+      ...fields,
+      ...(amount !== undefined
+        ? { amountPaise: toPaise(amount) }
+        : {}),
+    };
 
     const transaction = await Transaction.findOneAndUpdate(
       {
         _id: id,
         user: req.user._id,
       },
-      data,
+      updates,
       {
         new: true,
         runValidators: true,
@@ -254,7 +266,9 @@ if (typeof id !== "string") {
     res.status(200).json({
       success: true,
       message: "Transaction updated successfully",
-      data: { transaction },
+      data: {
+        transaction: serializeTransaction(transaction),
+      },
     });
   } catch (error: unknown) {
     console.error("Update transaction error:", error);
@@ -278,15 +292,7 @@ export const deleteTransaction: RequestHandler = async (
 
     const id = req.params.id;
 
-if (typeof id !== "string") {
-  res.status(400).json({
-    success: false,
-    message: "Invalid transaction ID",
-  });
-  return;
-}
-
-    if (!Types.ObjectId.isValid(id)) {
+    if (typeof id !== "string" || !Types.ObjectId.isValid(id)) {
       res.status(400).json({
         success: false,
         message: "Invalid transaction ID",
@@ -333,7 +339,7 @@ export const getTransactionSummary: RequestHandler = async (
 
     const summary = await Transaction.aggregate<{
       _id: TransactionType;
-      total: number;
+      totalPaise: number;
       count: number;
     }>([
       {
@@ -344,7 +350,7 @@ export const getTransactionSummary: RequestHandler = async (
       {
         $group: {
           _id: "$type",
-          total: { $sum: "$amount" },
+          totalPaise: { $sum: "$amountPaise" },
           count: { $sum: 1 },
         },
       },
@@ -353,16 +359,19 @@ export const getTransactionSummary: RequestHandler = async (
     const income = summary.find((item) => item._id === "income");
     const expense = summary.find((item) => item._id === "expense");
 
-    const totalIncome = income?.total ?? 0;
-    const totalExpenses = expense?.total ?? 0;
+    const totalIncomePaise = income?.totalPaise ?? 0;
+    const totalExpensesPaise = expense?.totalPaise ?? 0;
 
     res.status(200).json({
       success: true,
       data: {
-        totalIncome,
-        totalExpenses,
-        netCashFlow: totalIncome - totalExpenses,
-        transactionCount: (income?.count ?? 0) + (expense?.count ?? 0),
+        totalIncome: fromPaise(totalIncomePaise),
+        totalExpenses: fromPaise(totalExpensesPaise),
+        netCashFlow: fromPaise(
+          totalIncomePaise - totalExpensesPaise
+        ),
+        transactionCount:
+          (income?.count ?? 0) + (expense?.count ?? 0),
       },
     });
   } catch (error: unknown) {

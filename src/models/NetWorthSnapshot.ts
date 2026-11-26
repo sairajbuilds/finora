@@ -1,12 +1,13 @@
-
-import { Schema, model, type Document, type Types } from "mongoose";
+import mongoose, { Schema, type Document } from "mongoose";
 
 export interface INetWorthSnapshot extends Document {
-  user: Types.ObjectId;
-  totalAssets: number;
-  totalLiabilities: number;
-  netWorth: number;
+  user: mongoose.Types.ObjectId;
+  totalAssetsPaise: number;
+  totalLiabilitiesPaise: number;
+  netWorthPaise: number;
   snapshotDate: Date;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 const netWorthSnapshotSchema = new Schema<INetWorthSnapshot>(
@@ -16,24 +17,36 @@ const netWorthSnapshotSchema = new Schema<INetWorthSnapshot>(
       ref: "User",
       required: true,
     },
-    totalAssets: {
+    totalAssetsPaise: {
       type: Number,
       required: true,
       min: 0,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Total assets must be a safe integer in paise",
+      },
     },
-    totalLiabilities: {
+    totalLiabilitiesPaise: {
       type: Number,
       required: true,
       min: 0,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Total liabilities must be a safe integer in paise",
+      },
     },
-    netWorth: {
+    netWorthPaise: {
       type: Number,
       required: true,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Net worth must be a safe integer in paise",
+      },
     },
     snapshotDate: {
       type: Date,
-      default: Date.now,
       required: true,
+      default: Date.now,
     },
   },
   { timestamps: true }
@@ -41,7 +54,7 @@ const netWorthSnapshotSchema = new Schema<INetWorthSnapshot>(
 
 netWorthSnapshotSchema.index({ user: 1, snapshotDate: -1 });
 
-const NetWorthSnapshot = model<INetWorthSnapshot>(
+const NetWorthSnapshot = mongoose.model<INetWorthSnapshot>(
   "NetWorthSnapshot",
   netWorthSnapshotSchema
 );

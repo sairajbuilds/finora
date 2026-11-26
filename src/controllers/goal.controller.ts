@@ -1,6 +1,6 @@
 
 import type { RequestHandler } from "express";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 
 import SavingsGoal from "../models/SavingsGoal.js";
 import GoalContribution from "../models/GoalContribution.js";
@@ -18,7 +18,55 @@ import type {
   ContributionInput,
 } from "../validators/goal.validator.js";
 
-// Create a savings goal.
+import { toPaise, fromPaise } from "../utils/money.js";
+
+// Convert stored paise into rupees for API responses.
+const serializeGoal = (goal: InstanceType<typeof SavingsGoal>) => {
+  const data = goal.toObject();
+
+  const {
+    targetAmountPaise,
+    currentAmountPaise,
+    ...rest
+  } = data;
+
+  const targetAmount = fromPaise(targetAmountPaise);
+  const currentAmount = fromPaise(currentAmountPaise);
+
+  return {
+    ...rest,
+    targetAmount,
+    currentAmount,
+  };
+};
+
+const getGoalProgress = (
+  currentAmountPaise: number,
+  targetAmountPaise: number
+) => ({
+  progress: Math.min(
+    (currentAmountPaise / targetAmountPaise) * 100,
+    100
+  ),
+  remainingAmount: fromPaise(
+    Math.max(targetAmountPaise - currentAmountPaise, 0)
+  ),
+});
+
+const serializeContribution = (
+  contribution: InstanceType<typeof GoalContribution>
+) => {
+  const data = contribution.toObject();
+
+  const { amountPaise, ...rest } = data;
+
+  return {
+    ...rest,
+    amount: fromPaise(amountPaise),
+  };
+};
+
+// POST /goals
 export const createGoal: RequestHandler = async (
   req,
   res
@@ -31,14 +79,14 @@ export const createGoal: RequestHandler = async (
       user: req.user!._id,
       name,
       description,
-      targetAmount,
+      targetAmountPaise: toPaise(targetAmount),
       deadline,
     });
 
     res.status(201).json({
       success: true,
       message: "Savings goal created successfully",
-      data: { goal },
+      data: { goal: serializeGoal(goal) },
     });
   } catch (error: unknown) {
     console.error("Create goal error:", error);
@@ -49,7 +97,7 @@ export const createGoal: RequestHandler = async (
   }
 };
 
-// Get all savings goals with optional status filtering and pagination.
+// GET /goals
 export const getGoals: RequestHandler = async (
   req,
   res
@@ -93,14 +141,10 @@ export const getGoals: RequestHandler = async (
     ]);
 
     const formattedGoals = goals.map((goal) => ({
-      ...goal.toObject(),
-      progress: Math.min(
-        (goal.currentAmount / goal.targetAmount) * 100,
-        100
-      ),
-      remainingAmount: Math.max(
-        goal.targetAmount - goal.currentAmount,
-        0
+      ...serializeGoal(goal),
+      ...getGoalProgress(
+        goal.currentAmountPaise,
+        goal.targetAmountPaise
       ),
     }));
 
@@ -125,7 +169,7 @@ export const getGoals: RequestHandler = async (
   }
 };
 
-// Get a single savings goal.
+// GET /goals/:id
 export const getGoal: RequestHandler = async (
   req,
   res
@@ -157,14 +201,10 @@ export const getGoal: RequestHandler = async (
     res.status(200).json({
       success: true,
       data: {
-        goal,
-        progress: Math.min(
-          (goal.currentAmount / goal.targetAmount) * 100,
-          100
-        ),
-        remainingAmount: Math.max(
-          goal.targetAmount - goal.currentAmount,
-          0
+        goal: serializeGoal(goal),
+        ...getGoalProgress(
+          goal.currentAmountPaise,
+          goal.targetAmountPaise
         ),
       },
     });
@@ -177,7 +217,7 @@ export const getGoal: RequestHandler = async (
   }
 };
 
-// Update a goal's details or cancel it.
+// PATCH /goals/:id
 export const updateGoal: RequestHandler = async (
   req,
   res
@@ -217,26 +257,31 @@ export const updateGoal: RequestHandler = async (
     }
 
     if (updates.targetAmount !== undefined) {
-      if (updates.targetAmount <= goal.currentAmount) {
+      const targetAmountPaise = toPaise(updates.targetAmount);
+
+      if (targetAmountPaise <= goal.currentAmountPaise) {
         res.status(400).json({
           success: false,
           message: "Target amount must be greater than current savings",
         });
         return;
       }
+
+      goal.targetAmountPaise = targetAmountPaise;
     }
 
     if (updates.status === "cancelled") {
       goal.status = "cancelled";
     }
 
-    if (updates.name !== undefined) goal.name = updates.name;
+    if (updates.name !== undefined) {
+      goal.name = updates.name;
+    }
+
     if (updates.description !== undefined) {
       goal.description = updates.description;
     }
-    if (updates.targetAmount !== undefined) {
-      goal.targetAmount = updates.targetAmount;
-    }
+
     if (updates.deadline !== undefined) {
       goal.deadline = updates.deadline;
     }
@@ -246,7 +291,15 @@ export const updateGoal: RequestHandler = async (
     res.status(200).json({
       success: true,
       message: "Savings goal updated successfully",
-      data: { goal },
+      data: {
+        goal: {
+          ...serializeGoal(goal),
+          ...getGoalProgress(
+            goal.currentAmountPaise,
+            goal.targetAmountPaise
+          ),
+        },
+      },
     });
   } catch (error: unknown) {
     console.error("Update goal error:", error);
@@ -257,7 +310,7 @@ export const updateGoal: RequestHandler = async (
   }
 };
 
-// Delete a goal and its contribution history.
+// DELETE /goals/:id
 export const deleteGoal: RequestHandler = async (
   req,
   res
@@ -304,7 +357,7 @@ export const deleteGoal: RequestHandler = async (
   }
 };
 
-// Add money to a savings goal.
+// POST /goals/:id/contributions
 export const addContribution: RequestHandler = async (
   req,
   res
@@ -321,72 +374,96 @@ export const addContribution: RequestHandler = async (
     }
 
     const { amount, note } = req.body as ContributionInput;
+    const amountPaise = toPaise(amount);
 
-    // Atomic update prevents concurrent contributions from overwriting each other.
-    const goal = await SavingsGoal.findOneAndUpdate(
-      {
-        _id: id,
-        user: req.user!._id,
-        status: "active",
-      },
-      [
+    const session = await mongoose.startSession();
+
+    try {
+      session.startTransaction();
+
+      // Update the goal balance atomically in paise.
+      const goal = await SavingsGoal.findOneAndUpdate(
         {
-          $set: {
-            currentAmount: {
-              $add: ["$currentAmount", amount],
-            },
-            status: {
-              $cond: [
-                {
-                  $gte: [
-                    { $add: ["$currentAmount", amount] },
-                    "$targetAmount",
-                  ],
-                },
-                "completed",
-                "active",
-              ],
+          _id: id,
+          user: req.user!._id,
+          status: "active",
+        },
+        [
+          {
+            $set: {
+              currentAmountPaise: {
+                $add: ["$currentAmountPaise", amountPaise],
+              },
+              status: {
+                $cond: [
+                  {
+                    $gte: [
+                      {
+                        $add: [
+                          "$currentAmountPaise",
+                          amountPaise,
+                        ],
+                      },
+                      "$targetAmountPaise",
+                    ],
+                  },
+                  "completed",
+                  "active",
+                ],
+              },
             },
           },
-        },
-      ],
-      { 
-        new: true,
-        updatePipeline: true,
+        ],
+        {
+          new: true,
+          updatePipeline: true,
+          session,
+        }
+      );
+
+      if (!goal) {
+        await session.abortTransaction();
+
+        res.status(404).json({
+          success: false,
+          message: "Active savings goal not found",
+        });
+        return;
       }
-    );
 
-    if (!goal) {
-      res.status(404).json({
-        success: false,
-        message: "Active savings goal not found",
+      // Create the contribution record in the same transaction.
+      const contribution = new GoalContribution({
+        user: req.user!._id,
+        goal: goal._id,
+        amountPaise,
+        note,
       });
-      return;
+
+      await contribution.save({ session });
+
+      await session.commitTransaction();
+
+      res.status(201).json({
+        success: true,
+        message: "Contribution added successfully",
+        data: {
+          contribution: serializeContribution(contribution),
+          goal: serializeGoal(goal),
+          ...getGoalProgress(
+            goal.currentAmountPaise,
+            goal.targetAmountPaise
+          ),
+        },
+      });
+    } catch (error: unknown) {
+      if (session.inTransaction()) {
+        await session.abortTransaction();
+      }
+
+      throw error;
+    } finally {
+      await session.endSession();
     }
-
-    const contribution = await GoalContribution.create({
-      user: req.user!._id,
-      goal: goal._id,
-      amount,
-      note,
-    });
-
-    res.status(201).json({
-      success: true,
-      message: "Contribution added successfully",
-      data: {
-        contribution,
-        goal,
-        progress: Math.min(
-          (goal.currentAmount / goal.targetAmount) * 100,
-          100
-        ),
-        remainingAmount: Math.max(
-          goal.targetAmount - goal.currentAmount,
-          0
-        ),
-      },
-    });
   } catch (error: unknown) {
     console.error("Add contribution error:", error);
     res.status(500).json({
@@ -396,7 +473,7 @@ export const addContribution: RequestHandler = async (
   }
 };
 
-// Retrieve contribution history for a goal.
+// GET /goals/:id/contributions
 export const getContributions: RequestHandler = async (
   req,
   res
@@ -438,24 +515,23 @@ export const getContributions: RequestHandler = async (
 
     const { page, limit } = parsed.data;
 
+    const filter = {
+      goal: goal._id,
+      user: req.user!._id,
+    };
+
     const [contributions, total] = await Promise.all([
-      GoalContribution.find({
-        goal: goal._id,
-        user: req.user!._id,
-      })
+      GoalContribution.find(filter)
         .sort({ contributedAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit),
-      GoalContribution.countDocuments({
-        goal: goal._id,
-        user: req.user!._id,
-      }),
+      GoalContribution.countDocuments(filter),
     ]);
 
     res.status(200).json({
       success: true,
       data: {
-        contributions,
+        contributions: contributions.map(serializeContribution),
         pagination: {
           total,
           page,

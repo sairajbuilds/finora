@@ -1,26 +1,23 @@
-
-import { Schema, model, type Document, type Types } from "mongoose";
-
-export type HoldingType = "asset" | "liability";
-
-export type HoldingCategory =
-  | "cash"
-  | "bank_account"
-  | "investment"
-  | "property"
-  | "vehicle"
-  | "other_asset"
-  | "loan"
-  | "credit_card"
-  | "other_liability";
+import mongoose, { Schema, type Document } from "mongoose";
 
 export interface IHolding extends Document {
-  user: Types.ObjectId;
+  user: mongoose.Types.ObjectId;
   name: string;
-  type: HoldingType;
-  category: HoldingCategory;
-  value: number;
+  type: "asset" | "liability";
+  category:
+    | "cash"
+    | "bank_account"
+    | "investment"
+    | "property"
+    | "vehicle"
+    | "other_asset"
+    | "loan"
+    | "credit_card"
+    | "other_liability";
+  valuePaise: number;
   description?: string;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 const holdingSchema = new Schema<IHolding>(
@@ -34,8 +31,6 @@ const holdingSchema = new Schema<IHolding>(
       type: String,
       required: true,
       trim: true,
-      minlength: 2,
-      maxlength: 100,
     },
     type: {
       type: String,
@@ -57,15 +52,18 @@ const holdingSchema = new Schema<IHolding>(
       ],
       required: true,
     },
-    value: {
+    valuePaise: {
       type: Number,
       required: true,
       min: 0,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Holding value must be a safe integer in paise",
+      },
     },
     description: {
       type: String,
       trim: true,
-      maxlength: 500,
     },
   },
   { timestamps: true }
@@ -73,6 +71,6 @@ const holdingSchema = new Schema<IHolding>(
 
 holdingSchema.index({ user: 1, type: 1, category: 1 });
 
-const Holding = model<IHolding>("Holding", holdingSchema);
+const Holding = mongoose.model<IHolding>("Holding", holdingSchema);
 
 export default Holding;

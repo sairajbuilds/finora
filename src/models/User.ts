@@ -12,8 +12,8 @@ export interface IUser extends Document {
   isActive: boolean;
 
   profile: {
-    currency: string;
-    monthlyIncome: number;
+    currency: "INR";
+    monthlyIncomePaise: number;
   };
 
   comparePassword(enteredPassword: string): Promise<boolean>;
@@ -58,13 +58,18 @@ const userSchema = new Schema<IUser>(
     profile: {
       currency: {
         type: String,
+        enum: ["INR"],
         default: "INR",
       },
 
-      monthlyIncome: {
+      monthlyIncomePaise: {
         type: Number,
         default: 0,
         min: 0,
+        validate: {
+          validator: Number.isSafeInteger,
+          message: "Monthly income must be a safe integer in paise",
+        },
       },
     },
   },

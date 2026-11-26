@@ -2,8 +2,10 @@
 import type { RequestHandler } from "express";
 import { Types } from "mongoose";
 
-import Holding from "../models/Holding.js";
-import NetWorthSnapshot from "../models/NetWorthSnapshot.js";
+import Holding, { type IHolding } from "../models/Holding.js";
+import NetWorthSnapshot, {
+  type INetWorthSnapshot,
+} from "../models/NetWorthSnapshot.js";
 
 import {
   holdingQuerySchema,
@@ -15,22 +17,53 @@ import type {
   HoldingQueryInput,
 } from "../validators/wealth.validator.js";
 
-// Calculate total assets, liabilities and net worth.
+import { toPaise, fromPaise } from "../utils/money.js";
+
+// Convert stored paise into the existing rupee-based API response.
+const serializeHolding = (holding: IHolding) => {
+  const data = holding.toObject();
+  const { valuePaise, ...rest } = data;
+
+  return {
+    ...rest,
+    value: fromPaise(valuePaise),
+  };
+};
+
+const serializeSnapshot = (snapshot: INetWorthSnapshot) => {
+  const data = snapshot.toObject();
+
+  const {
+    totalAssetsPaise,
+    totalLiabilitiesPaise,
+    netWorthPaise,
+    ...rest
+  } = data;
+
+  return {
+    ...rest,
+    totalAssets: fromPaise(totalAssetsPaise),
+    totalLiabilities: fromPaise(totalLiabilitiesPaise),
+    netWorth: fromPaise(netWorthPaise),
+  };
+};
+
+// Calculate everything in integer paise.
 const calculateWealth = async (userId: Types.ObjectId) => {
   const holdings = await Holding.find({ user: userId });
 
-  const totalAssets = holdings
+  const totalAssetsPaise = holdings
     .filter((holding) => holding.type === "asset")
-    .reduce((total, holding) => total + holding.value, 0);
+    .reduce((total, holding) => total + holding.valuePaise, 0);
 
-  const totalLiabilities = holdings
+  const totalLiabilitiesPaise = holdings
     .filter((holding) => holding.type === "liability")
-    .reduce((total, holding) => total + holding.value, 0);
+    .reduce((total, holding) => total + holding.valuePaise, 0);
 
   return {
-    totalAssets,
-    totalLiabilities,
-    netWorth: totalAssets - totalLiabilities,
+    totalAssetsPaise,
+    totalLiabilitiesPaise,
+    netWorthPaise: totalAssetsPaise - totalLiabilitiesPaise,
     holdingsCount: holdings.length,
   };
 };
@@ -45,7 +78,14 @@ export const getWealthOverview: RequestHandler = async (
 
     res.status(200).json({
       success: true,
-      data: { overview },
+      data: {
+        overview: {
+          totalAssets: fromPaise(overview.totalAssetsPaise),
+          totalLiabilities: fromPaise(overview.totalLiabilitiesPaise),
+          netWorth: fromPaise(overview.netWorthPaise),
+          holdingsCount: overview.holdingsCount,
+        },
+      },
     });
   } catch (error: unknown) {
     console.error("Wealth overview error:", error);
@@ -77,10 +117,10 @@ export const getHoldings: RequestHandler = async (
       parsed.data as HoldingQueryInput;
 
     const filter = {
-  user: req.user!._id,
-  ...(type && { type }),
-  ...(category && { category }),
-};
+      user: req.user!._id,
+      ...(type && { type }),
+      ...(category && { category }),
+    };
 
     const [holdings, total] = await Promise.all([
       Holding.find(filter)
@@ -93,7 +133,7 @@ export const getHoldings: RequestHandler = async (
     res.status(200).json({
       success: true,
       data: {
-        holdings,
+        holdings: holdings.map(serializeHolding),
         pagination: {
           total,
           page,
@@ -130,14 +170,14 @@ export const createHolding: RequestHandler = async (
       name,
       type,
       category,
-      value,
+      valuePaise: toPaise(value),
       description,
     });
 
     res.status(201).json({
       success: true,
       message: "Holding created successfully",
-      data: { holding },
+      data: { holding: serializeHolding(holding) },
     });
   } catch (error: unknown) {
     console.error("Create holding error:", error);
@@ -166,12 +206,64 @@ export const updateHolding: RequestHandler = async (
 
     const updates = req.body as UpdateHoldingInput;
 
+    const existingHolding = await Holding.findOne({
+      _id: id,
+      user: req.user!._id,
+    });
+
+    if (!existingHolding) {
+      res.status(404).json({
+        success: false,
+        message: "Holding not found",
+      });
+      return;
+    }
+
+    if (updates.category) {
+      const assetCategories = [
+        "cash",
+        "bank_account",
+        "investment",
+        "property",
+        "vehicle",
+        "other_asset",
+      ];
+
+      const liabilityCategories = [
+        "loan",
+        "credit_card",
+        "other_liability",
+      ];
+
+      const allowedCategories =
+        existingHolding.type === "asset"
+          ? assetCategories
+          : liabilityCategories;
+
+      if (!allowedCategories.includes(updates.category)) {
+        res.status(400).json({
+          success: false,
+          message: `Invalid category for ${existingHolding.type} holding`,
+        });
+        return;
+      }
+    }
+
+    const { value, ...otherUpdates } = updates;
+
+    const updateData = {
+      ...otherUpdates,
+      ...(value !== undefined && {
+        valuePaise: toPaise(value),
+      }),
+    };
+
     const holding = await Holding.findOneAndUpdate(
       {
         _id: id,
         user: req.user!._id,
       },
-      { $set: updates },
+      { $set: updateData },
       { new: true, runValidators: true }
     );
 
@@ -186,10 +278,11 @@ export const updateHolding: RequestHandler = async (
     res.status(200).json({
       success: true,
       message: "Holding updated successfully",
-      data: { holding },
+      data: { holding: serializeHolding(holding) },
     });
   } catch (error: unknown) {
     console.error("Update holding error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to update holding",
@@ -249,16 +342,16 @@ export const createNetWorthSnapshot: RequestHandler = async (
 
     const snapshot = await NetWorthSnapshot.create({
       user: req.user!._id,
-      totalAssets: overview.totalAssets,
-      totalLiabilities: overview.totalLiabilities,
-      netWorth: overview.netWorth,
+      totalAssetsPaise: overview.totalAssetsPaise,
+      totalLiabilitiesPaise: overview.totalLiabilitiesPaise,
+      netWorthPaise: overview.netWorthPaise,
       snapshotDate: new Date(),
     });
 
     res.status(201).json({
       success: true,
       message: "Net-worth snapshot created successfully",
-      data: { snapshot },
+      data: { snapshot: serializeSnapshot(snapshot) },
     });
   } catch (error: unknown) {
     console.error("Create snapshot error:", error);
@@ -305,7 +398,7 @@ export const getNetWorthHistory: RequestHandler = async (
     res.status(200).json({
       success: true,
       data: {
-        snapshots,
+        snapshots: snapshots.map(serializeSnapshot),
         pagination: {
           total,
           page,

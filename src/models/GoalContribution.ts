@@ -1,12 +1,13 @@
-
-import { Schema, model, type Document, type Types } from "mongoose";
+import mongoose, { Schema, type Document } from "mongoose";
 
 export interface IGoalContribution extends Document {
-  user: Types.ObjectId;
-  goal: Types.ObjectId;
-  amount: number;
+  user: mongoose.Types.ObjectId;
+  goal: mongoose.Types.ObjectId;
+  amountPaise: number;
   note?: string;
   contributedAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 const goalContributionSchema = new Schema<IGoalContribution>(
@@ -21,20 +22,22 @@ const goalContributionSchema = new Schema<IGoalContribution>(
       ref: "SavingsGoal",
       required: true,
     },
-    amount: {
+    amountPaise: {
       type: Number,
       required: true,
-      min: 0.01,
+      min: 1,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Contribution must be a safe integer in paise",
+      },
     },
     note: {
       type: String,
       trim: true,
-      maxlength: 300,
     },
     contributedAt: {
       type: Date,
       default: Date.now,
-      required: true,
     },
   },
   { timestamps: true }
@@ -42,7 +45,7 @@ const goalContributionSchema = new Schema<IGoalContribution>(
 
 goalContributionSchema.index({ user: 1, goal: 1, contributedAt: -1 });
 
-const GoalContribution = model<IGoalContribution>(
+const GoalContribution = mongoose.model<IGoalContribution>(
   "GoalContribution",
   goalContributionSchema
 );

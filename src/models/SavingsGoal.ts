@@ -1,16 +1,15 @@
-
-import { Schema, model, type Document, type Types } from "mongoose";
-
-export type GoalStatus = "active" | "completed" | "cancelled";
+import mongoose, { Schema, type Document } from "mongoose";
 
 export interface ISavingsGoal extends Document {
-  user: Types.ObjectId;
+  user: mongoose.Types.ObjectId;
   name: string;
   description?: string;
-  targetAmount: number;
-  currentAmount: number;
+  targetAmountPaise: number;
+  currentAmountPaise: number;
   deadline?: Date;
-  status: GoalStatus;
+  status: "active" | "completed" | "cancelled";
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 const savingsGoalSchema = new Schema<ISavingsGoal>(
@@ -24,23 +23,28 @@ const savingsGoalSchema = new Schema<ISavingsGoal>(
       type: String,
       required: true,
       trim: true,
-      minlength: 2,
-      maxlength: 100,
     },
     description: {
       type: String,
       trim: true,
-      maxlength: 500,
     },
-    targetAmount: {
+    targetAmountPaise: {
       type: Number,
       required: true,
-      min: 0.01,
+      min: 1,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Target amount must be a safe integer in paise",
+      },
     },
-    currentAmount: {
+    currentAmountPaise: {
       type: Number,
       default: 0,
       min: 0,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: "Current amount must be a safe integer in paise",
+      },
     },
     deadline: {
       type: Date,
@@ -56,7 +60,7 @@ const savingsGoalSchema = new Schema<ISavingsGoal>(
 
 savingsGoalSchema.index({ user: 1, status: 1, deadline: 1 });
 
-const SavingsGoal = model<ISavingsGoal>(
+const SavingsGoal = mongoose.model<ISavingsGoal>(
   "SavingsGoal",
   savingsGoalSchema
 );

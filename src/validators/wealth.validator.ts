@@ -15,11 +15,23 @@ const holdingCategorySchema = z.enum([
   "other_liability",
 ]);
 
+const moneyAmountSchema = z
+  .number()
+  .nonnegative()
+  .refine(
+    (amount) =>
+      Number.isSafeInteger(Math.round(amount * 100)) &&
+      Math.abs(amount * 100 - Math.round(amount * 100)) < 0.000001,
+    {
+      message: "Amount must have at most two decimal places",
+    }
+  );
+
 export const createHoldingSchema = z.object({
   name: z.string().trim().min(2).max(100),
   type: holdingTypeSchema,
   category: holdingCategorySchema,
-  value: z.number().nonnegative(),
+  value: moneyAmountSchema,
   description: z.string().trim().max(500).optional(),
 }).refine(
   (data) => {
@@ -45,7 +57,7 @@ export const createHoldingSchema = z.object({
 export const updateHoldingSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
   category: holdingCategorySchema.optional(),
-  value: z.number().nonnegative().optional(),
+  value: moneyAmountSchema,
   description: z.string().trim().max(500).optional(),
 }).refine(
   (data) => Object.keys(data).length > 0,

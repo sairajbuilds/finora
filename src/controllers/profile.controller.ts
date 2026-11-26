@@ -3,6 +3,28 @@ import type { RequestHandler } from "express";
 import bcrypt from "bcryptjs";
 
 import User from "../models/User.js";
+import { toPaise, fromPaise } from "../utils/money.js";
+
+const serializeProfile = (user: {
+  toObject: () => Record<string, any>;
+}) => {
+  const data = user.toObject();
+  const profile = data.profile ?? {};
+
+  const {
+    monthlyIncomePaise,
+    ...restProfile
+  } = profile;
+
+  return {
+    ...data,
+    profile: {
+      ...restProfile,
+      currency: "INR",
+      monthlyIncome: fromPaise(monthlyIncomePaise ?? 0),
+    },
+  };
+};
 
 // Get authenticated user's profile
 export const getProfile: RequestHandler = async (
@@ -24,7 +46,7 @@ export const getProfile: RequestHandler = async (
 
     res.status(200).json({
       success: true,
-      data: user,
+      data: serializeProfile(user),
     });
   } catch (error: unknown) {
     console.error("Get profile error:", error);
@@ -42,22 +64,22 @@ export const updateProfile: RequestHandler = async (
   res
 ): Promise<void> => {
   try {
-    const { name, currency, monthlyIncome } = req.body;
+    const { name, monthlyIncome } = req.body;
 
     const updates: {
       name?: string;
       "profile.currency"?: string;
-      "profile.monthlyIncome"?: number;
-    } = {};
+      "profile.monthlyIncomePaise"?: number;
+    } = {
+      "profile.currency": "INR",
+    };
 
-    if (name !== undefined) updates.name = name;
-
-    if (currency !== undefined) {
-      updates["profile.currency"] = currency;
+    if (name !== undefined) {
+      updates.name = name;
     }
 
     if (monthlyIncome !== undefined) {
-      updates["profile.monthlyIncome"] = monthlyIncome;
+      updates["profile.monthlyIncomePaise"] = toPaise(monthlyIncome);
     }
 
     const user = await User.findByIdAndUpdate(
@@ -80,7 +102,7 @@ export const updateProfile: RequestHandler = async (
     res.status(200).json({
       success: true,
       message: "Profile updated successfully",
-      data: user,
+      data: serializeProfile(user),
     });
   } catch (error: unknown) {
     console.error("Update profile error:", error);

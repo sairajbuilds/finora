@@ -6,6 +6,7 @@ import Holding from "../models/Holding.js";
 import Habit from "../models/Habit.js";
 import HabitLog from "../models/HabitLog.js";
 import SavingsGoal from "../models/SavingsGoal.js";
+import { fromPaise } from "../utils/money.js";
 
 export const getDashboardOverview: RequestHandler = async (
   req,
@@ -21,7 +22,7 @@ export const getDashboardOverview: RequestHandler = async (
           {
             $group: {
               _id: "$type",
-              total: { $sum: "$amount" },
+              totalPaise: { $sum: "$amountPaise" },
               count: { $sum: 1 },
             },
           },
@@ -31,7 +32,7 @@ export const getDashboardOverview: RequestHandler = async (
           {
             $group: {
               _id: "$type",
-              total: { $sum: "$value" },
+              totalPaise: { $sum: "$valuePaise" },
             },
           },
         ]),
@@ -42,32 +43,37 @@ export const getDashboardOverview: RequestHandler = async (
         }),
       ]);
 
-    const income =
-      transactions.find((item) => item._id === "income")?.total ?? 0;
+    const incomePaise =
+      transactions.find((item) => item._id === "income")?.totalPaise ?? 0;
 
-    const expenses =
-      transactions.find((item) => item._id === "expense")?.total ?? 0;
+    const expensesPaise =
+      transactions.find((item) => item._id === "expense")?.totalPaise ?? 0;
 
-    const totalAssets =
-      holdings.find((item) => item._id === "asset")?.total ?? 0;
+    const totalAssetsPaise =
+      holdings.find((item) => item._id === "asset")?.totalPaise ?? 0;
 
-    const totalLiabilities =
-      holdings.find((item) => item._id === "liability")?.total ?? 0;
+    const totalLiabilitiesPaise =
+      holdings.find((item) => item._id === "liability")?.totalPaise ?? 0;
 
-    const savings = income - expenses;
+    const savingsPaise = incomePaise - expensesPaise;
+
     const savingsRate =
-      income > 0 ? (savings / income) * 100 : 0;
+      incomePaise > 0
+        ? (savingsPaise / incomePaise) * 100
+        : 0;
 
     res.status(200).json({
       success: true,
       data: {
-        income,
-        expenses,
-        savings,
+        income: fromPaise(incomePaise),
+        expenses: fromPaise(expensesPaise),
+        savings: fromPaise(savingsPaise),
         savingsRate: Number(savingsRate.toFixed(2)),
-        totalAssets,
-        totalLiabilities,
-        netWorth: totalAssets - totalLiabilities,
+        totalAssets: fromPaise(totalAssetsPaise),
+        totalLiabilities: fromPaise(totalLiabilitiesPaise),
+        netWorth: fromPaise(
+          totalAssetsPaise - totalLiabilitiesPaise
+        ),
         activeHabits,
         activeGoals,
       },
@@ -106,14 +112,22 @@ export const getCashflow: RequestHandler = async (
             month: { $month: "$date" },
             year: { $year: "$date" },
           },
-          income: {
+          incomePaise: {
             $sum: {
-              $cond: [{ $eq: ["$type", "income"] }, "$amount", 0],
+              $cond: [
+                { $eq: ["$type", "income"] },
+                "$amountPaise",
+                0,
+              ],
             },
           },
-          expenses: {
+          expensesPaise: {
             $sum: {
-              $cond: [{ $eq: ["$type", "expense"] }, "$amount", 0],
+              $cond: [
+                { $eq: ["$type", "expense"] },
+                "$amountPaise",
+                0,
+              ],
             },
           },
         },
@@ -125,9 +139,11 @@ export const getCashflow: RequestHandler = async (
       success: true,
       data: cashflow.map((item) => ({
         month: `${item._id.year}-${String(item._id.month).padStart(2, "0")}`,
-        income: item.income,
-        expenses: item.expenses,
-        savings: item.income - item.expenses,
+        income: fromPaise(item.incomePaise),
+        expenses: fromPaise(item.expensesPaise),
+        savings: fromPaise(
+          item.incomePaise - item.expensesPaise
+        ),
       })),
     });
   } catch (error: unknown) {
@@ -155,10 +171,20 @@ export const getRecentTransactions: RequestHandler = async (
       .sort({ date: -1, createdAt: -1 })
       .limit(limit);
 
+    const serializedTransactions = transactions.map((transaction) => {
+      const data = transaction.toObject();
+      const { amountPaise, ...rest } = data;
+
+      return {
+        ...rest,
+        amount: fromPaise(amountPaise),
+      };
+    });
+
     res.status(200).json({
       success: true,
-      count: transactions.length,
-      data: transactions,
+      count: serializedTransactions.length,
+      data: serializedTransactions,
     });
   } catch (error: unknown) {
     console.error("Recent transactions error:", error);
@@ -229,21 +255,33 @@ export const getGoalsProgress: RequestHandler = async (
       status: "active",
     }).sort({ deadline: 1, createdAt: -1 });
 
-    const progress = goals.map((goal) => ({
-      id: goal._id,
-      name: goal.name,
-      targetAmount: goal.targetAmount,
-      currentAmount: goal.currentAmount,
-      remainingAmount: Math.max(
-        goal.targetAmount - goal.currentAmount,
+    const progress = goals.map((goal) => {
+      const targetAmountPaise = goal.targetAmountPaise;
+      const currentAmountPaise = goal.currentAmountPaise;
+
+      const remainingAmountPaise = Math.max(
+        targetAmountPaise - currentAmountPaise,
         0
-      ),
-      progress: Math.min(
-        (goal.currentAmount / goal.targetAmount) * 100,
-        100
-      ),
-      deadline: goal.deadline ?? null,
-    }));
+      );
+
+      const progressPercentage =
+        targetAmountPaise > 0
+          ? Math.min(
+              (currentAmountPaise / targetAmountPaise) * 100,
+              100
+            )
+          : 0;
+
+      return {
+        id: goal._id,
+        name: goal.name,
+        targetAmount: fromPaise(targetAmountPaise),
+        currentAmount: fromPaise(currentAmountPaise),
+        remainingAmount: fromPaise(remainingAmountPaise),
+        progress: Number(progressPercentage.toFixed(2)),
+        deadline: goal.deadline ?? null,
+      };
+    });
 
     res.status(200).json({
       success: true,

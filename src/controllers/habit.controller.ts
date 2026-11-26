@@ -400,6 +400,7 @@ export const getHabitHistory: RequestHandler = async (
   }
 };
 
+
 export const getHabitSummary: RequestHandler = async (
   req,
   res
@@ -414,11 +415,26 @@ export const getHabitSummary: RequestHandler = async (
 
     const logs = await HabitLog.find({ user: userId });
 
-    const currentPeriod = getPeriodKey(new Date(), "monthly");
+    // Calculate the current month's date boundaries.
+    const now = new Date();
 
-    const completedThisMonth = logs.filter((log) =>
-      log.periodKey.startsWith(currentPeriod)
-    ).length;
+    const monthStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+    );
+
+    const nextMonthStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+    );
+
+    // Count completions by their actual completion timestamps.
+    const completedThisMonth = logs.filter((log) => {
+      const completedAt = new Date(log.completedAt);
+
+      return (
+        completedAt >= monthStart &&
+        completedAt < nextMonthStart
+      );
+    }).length;
 
     const totalCompletions = logs.length;
 
@@ -452,6 +468,7 @@ export const getHabitSummary: RequestHandler = async (
     });
   } catch (error: unknown) {
     console.error("Habit summary error:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to retrieve habit summary",
