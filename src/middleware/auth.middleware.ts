@@ -39,10 +39,10 @@ export const protect: RequestHandler = async (
     // Find the user associated with this token
     const user = await User.findById(decoded.userId);
 
-    if (!user) {
+    if (!user || user.isActive === false) {
       res.status(401).json({
         success: false,
-        message: "User no longer exists",
+        message: "Account is inactive or no longer exists",
       });
       return;
     }
