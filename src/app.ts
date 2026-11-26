@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 
 import authRoutes from "./routes/auth.routes.js";
 import transactionRoutes from "./routes/transaction.routes.js";
+import habitRoutes from "./routes/habit.routes.js";
 
 const app: Express = express();
 
@@ -29,6 +30,7 @@ const limiter = rateLimit({
 app.use("/api", limiter);
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/transactions", transactionRoutes);
+app.use("/api/v1/habits", habitRoutes);
 
 app.get("/api/v1/health", (_req, res) => {
   res.status(200).json({
