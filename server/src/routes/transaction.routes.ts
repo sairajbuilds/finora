@@ -8,6 +8,7 @@ import {
   updateTransaction,
   deleteTransaction,
   getTransactionSummary,
+  getMonthlySpendingReport,
 } from "../controllers/transaction.controller.js";
 
 import { protect } from "../middleware/auth.middleware.js";
@@ -25,6 +26,7 @@ router.use(protect);
 
 // Summary must come before /:id
 router.get("/summary", getTransactionSummary);
+router.get("/monthly-report", getMonthlySpendingReport);
 
 router.route("/")
   .get(getTransactions)

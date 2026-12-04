@@ -382,3 +382,113 @@ export const getTransactionSummary: RequestHandler = async (
     });
   }
 };
+
+
+// GET MONTHLY SPENDING REPORT
+export const getMonthlySpendingReport: RequestHandler = async (
+  req,
+  res
+): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({
+        success: false,
+        message: "Not authenticated",
+      });
+      return;
+    }
+
+    const monthParam = req.query.month;
+    const month =
+      typeof monthParam === "string"
+        ? monthParam
+        : new Date().toISOString().slice(0, 7);
+
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      res.status(400).json({
+        success: false,
+        message: "Month must be in YYYY-MM format",
+      });
+      return;
+    }
+
+    const [year, monthNumber] = month.split("-").map(Number);
+
+    const currentStart = new Date(Date.UTC(year, monthNumber - 1, 1));
+    const nextStart = new Date(Date.UTC(year, monthNumber, 1));
+    const previousStart = new Date(Date.UTC(year, monthNumber - 2, 1));
+
+    const aggregateMonth = async (start: Date, end: Date) => {
+      const results = await Transaction.aggregate<{
+        _id: { type: TransactionType; category: string };
+        totalPaise: number;
+        count: number;
+      }>([
+        {
+          $match: {
+            user: req.user!._id,
+            date: { $gte: start, $lt: end },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              type: "$type",
+              category: "$category",
+            },
+            totalPaise: { $sum: "$amountPaise" },
+            count: { $sum: 1 },
+          },
+        },
+      ]);
+
+      const income = results
+        .filter((item) => item._id.type === "income")
+        .reduce((sum, item) => sum + item.totalPaise, 0);
+
+      const expenses = results
+        .filter((item) => item._id.type === "expense")
+        .reduce((sum, item) => sum + item.totalPaise, 0);
+
+      const categoryBreakdown = results
+        .filter((item) => item._id.type === "expense")
+        .map((item) => ({
+          category: item._id.category,
+          amount: fromPaise(item.totalPaise),
+          count: item.count,
+        }))
+        .sort((a, b) => b.amount - a.amount);
+
+      return {
+        income: fromPaise(income),
+        expenses: fromPaise(expenses),
+        savings: fromPaise(income - expenses),
+        transactionCount: results.reduce(
+          (sum, item) => sum + item.count,
+          0
+        ),
+        categoryBreakdown,
+      };
+    };
+
+    const [current, previous] = await Promise.all([
+      aggregateMonth(currentStart, nextStart),
+      aggregateMonth(previousStart, currentStart),
+    ]);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        month,
+        current,
+        previous,
+      },
+    });
+  } catch (error: unknown) {
+    console.error("Monthly spending report error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to generate monthly spending report",
+    });
+  }
+};
