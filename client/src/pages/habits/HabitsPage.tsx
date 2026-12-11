@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   useQueries,
   useQuery,
@@ -195,7 +195,8 @@ export default function HabitsPage() {
       enabled: Boolean(userId),
     })),
   });
-
+  
+  // Determine which habits have been completed in their current period.
   const completedThisPeriod: Record<string, boolean> = {};
 
   habits.forEach((habit, index) => {
@@ -205,6 +206,164 @@ export default function HabitsPage() {
     completedThisPeriod[habit._id] =
       history?.logs.some((log) => log.periodKey === currentKey) ?? false;
   });
+
+  // Keep the latest data available to scheduled callbacks.
+  const reminderDataRef = useRef({
+    habits,
+    completedThisPeriod,
+  });
+
+  reminderDataRef.current = {
+    habits,
+    completedThisPeriod,
+  };
+
+  // Changes when a habit's completion status changes.
+  const completionSignature = habits
+    .map((habit) => `${habit._id}:${completedThisPeriod[habit._id]}`)
+    .join("|");
+
+  useEffect(() => {
+    const timeoutIds: number[] = [];
+
+    const getTodayKey = () => {
+      const now = new Date();
+
+      return [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, "0"),
+        String(now.getDate()).padStart(2, "0"),
+      ].join("-");
+    };
+
+    const fireReminder = (habitId: string, reminderTime: string) => {
+      const {
+        habits: latestHabits,
+        completedThisPeriod: completed,
+      } = reminderDataRef.current;
+
+      const habit = latestHabits.find((item) => item._id === habitId);
+
+      if (
+        !habit ||
+        !habit.isActive ||
+        habit.reminderTime !== reminderTime ||
+        completed[habitId]
+      ) {
+        return;
+      }
+
+      const storageKey = `finora_reminder_${habitId}_${getTodayKey()}`;
+
+      if (localStorage.getItem(storageKey)) {
+        return;
+      }
+
+      console.info("[Finora Reminders] TRIGGERED", {
+        habit: habit.name,
+        reminderTime,
+        triggeredAt: new Date().toLocaleTimeString(),
+      });
+
+      toast(`Time for your habit: ${habit.name}`, {
+        icon: "⏰",
+        duration: 6000,
+      });
+
+      localStorage.setItem(storageKey, "shown");
+    };
+
+    const scheduleReminders = () => {
+      const now = new Date();
+
+      const {
+        habits: currentHabits,
+        completedThisPeriod: completed,
+      } = reminderDataRef.current;
+
+      currentHabits.forEach((habit) => {
+        if (!habit.isActive || !habit.reminderTime) return;
+
+        if (completed[habit._id]) {
+          console.debug("[Finora Reminders] Skipped: completed", habit.name);
+          return;
+        }
+
+        const [hours, minutes] = habit.reminderTime.split(":").map(Number);
+
+        if (
+          !Number.isInteger(hours) ||
+          !Number.isInteger(minutes) ||
+          hours < 0 ||
+          hours > 23 ||
+          minutes < 0 ||
+          minutes > 59
+        ) {
+          console.warn("[Finora Reminders] Invalid reminder time", habit);
+          return;
+        }
+
+        const storageKey = `finora_reminder_${habit._id}_${getTodayKey()}`;
+
+        if (localStorage.getItem(storageKey)) {
+          console.debug("[Finora Reminders] Already shown today", habit.name);
+          return;
+        }
+
+        const targetTime = new Date(now);
+        targetTime.setHours(hours, minutes, 0, 0);
+
+        const delay = Math.max(0, targetTime.getTime() - now.getTime());
+
+        console.debug("[Finora Reminders] Scheduled", {
+          habit: habit.name,
+          reminderTime: habit.reminderTime,
+          firesInSeconds: Math.round(delay / 1000),
+        });
+
+        const timeoutId = window.setTimeout(() => {
+          fireReminder(habit._id, habit.reminderTime!);
+        }, delay);
+
+        timeoutIds.push(timeoutId);
+      });
+    };
+
+    // If the browser delays a timeout in the background,
+    // check for overdue reminders when the user returns.
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return;
+
+      const now = new Date();
+      const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
+      const { habits: currentHabits } = reminderDataRef.current;
+
+      currentHabits.forEach((habit) => {
+        if (!habit.isActive || !habit.reminderTime) return;
+
+        const [hours, minutes] = habit.reminderTime.split(":").map(Number);
+        const reminderMinutes = hours * 60 + minutes;
+
+        if (currentMinutes >= reminderMinutes) {
+          fireReminder(habit._id, habit.reminderTime);
+        }
+      });
+    };
+
+    scheduleReminders();
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      timeoutIds.forEach((timeoutId) => window.clearTimeout(timeoutId));
+
+      document.removeEventListener(
+        "visibilitychange",
+        handleVisibilityChange
+      );
+    };
+  }, [habits, completionSignature]);
 
   async function invalidateHabitData(habitId?: string) {
     const invalidations = [
@@ -519,6 +678,11 @@ export default function HabitsPage() {
                         <span className="rounded-md bg-indigo-50 px-2 py-1 text-xs font-medium text-indigo-700">
                           {getFrequencyLabel(habit.frequency)}
                         </span>
+                        {habit.reminderTime && (
+                          <span className="rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">
+                             ⏰ {habit.reminderTime}
+                          </span>
+                        )}
 
                         {status === "archived" && (
                           <span className="rounded-md bg-zinc-100 px-2 py-1 text-xs font-medium text-zinc-500">

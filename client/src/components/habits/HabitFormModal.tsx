@@ -21,18 +21,16 @@ export default function HabitFormModal({
   onSubmit,
 }: HabitFormModalProps) {
   const [name, setName] = useState(habit?.name ?? "");
-  const [description, setDescription] = useState(
-    habit?.description ?? ""
-  );
+  const [description, setDescription] = useState(habit?.description ?? "");
   const [frequency, setFrequency] = useState<HabitFrequency>(
     habit?.frequency ?? "daily"
   );
   const [targetAmount, setTargetAmount] = useState(
-    habit?.targetAmount !== undefined
-      ? String(habit.targetAmount)
-      : ""
+    habit?.targetAmount !== undefined ? String(habit.targetAmount) : ""
   );
-
+  const [reminderTime, setReminderTime] = useState(
+    habit?.reminderTime ?? ""
+  );
   const [error, setError] = useState("");
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -60,6 +58,7 @@ export default function HabitFormModal({
       name: name.trim(),
       description: description.trim(),
       frequency,
+      reminderTime: reminderTime || null,
       ...(parsedTarget !== undefined
         ? { targetAmount: parsedTarget }
         : {}),
@@ -85,8 +84,8 @@ export default function HabitFormModal({
             type="button"
             onClick={onClose}
             disabled={isSaving}
-            className="rounded-lg p-2 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900"
             aria-label="Close modal"
+            className="rounded-lg p-2 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900"
           >
             <X size={20} />
           </button>
@@ -111,10 +110,7 @@ export default function HabitFormModal({
 
           <div>
             <label className="mb-2 block text-sm font-medium text-zinc-700">
-              Description
-              <span className="ml-1 font-normal text-zinc-400">
-                (optional)
-              </span>
+              Description <span className="font-normal text-zinc-400">(optional)</span>
             </label>
             <textarea
               value={description}
@@ -130,33 +126,27 @@ export default function HabitFormModal({
             <label className="mb-2 block text-sm font-medium text-zinc-700">
               Frequency
             </label>
-
             <div className="grid grid-cols-3 gap-3">
-              {(["daily", "weekly", "monthly"] as const).map(
-                (option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => setFrequency(option)}
-                    className={`rounded-xl border px-3 py-3 text-sm font-medium capitalize transition ${
-                      frequency === option
-                        ? "border-indigo-600 bg-indigo-50 text-indigo-700"
-                        : "border-zinc-200 text-zinc-600 hover:bg-zinc-50"
-                    }`}
-                  >
-                    {option}
-                  </button>
-                )
-              )}
+              {(["daily", "weekly", "monthly"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => setFrequency(option)}
+                  className={`rounded-xl border px-3 py-3 text-sm font-medium capitalize transition ${
+                    frequency === option
+                      ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                      : "border-zinc-200 text-zinc-600 hover:bg-zinc-50"
+                  }`}
+                >
+                  {option}
+                </button>
+              ))}
             </div>
           </div>
 
           <div>
             <label className="mb-2 block text-sm font-medium text-zinc-700">
-              Target
-              <span className="ml-1 font-normal text-zinc-400">
-                (optional)
-              </span>
+              Target <span className="font-normal text-zinc-400">(optional)</span>
             </label>
             <input
               type="number"
@@ -170,6 +160,30 @@ export default function HabitFormModal({
             <p className="mt-1.5 text-xs text-zinc-400">
               Add a numerical target if your habit has one.
             </p>
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm font-medium text-zinc-700">
+              Reminder time <span className="font-normal text-zinc-400">(optional)</span>
+            </label>
+            <input
+              type="time"
+              value={reminderTime}
+              onChange={(event) => setReminderTime(event.target.value)}
+              className="w-full rounded-xl border border-zinc-200 px-4 py-3 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            />
+            <p className="mt-1.5 text-xs text-zinc-400">
+              Finora reminds you while the Habits page is open. Uses your device's local time.
+            </p>
+            {reminderTime && (
+              <button
+                type="button"
+                onClick={() => setReminderTime("")}
+                className="mt-2 text-xs font-medium text-red-600 hover:underline"
+              >
+                Remove reminder
+              </button>
+            )}
           </div>
 
           {error && (
@@ -187,7 +201,6 @@ export default function HabitFormModal({
             >
               Cancel
             </button>
-
             <button
               type="submit"
               disabled={isSaving}

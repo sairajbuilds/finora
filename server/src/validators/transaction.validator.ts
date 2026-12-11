@@ -1,4 +1,3 @@
-
 import { z } from "zod";
 
 const transactionTypeSchema = z.enum(["income", "expense"]);
@@ -27,7 +26,7 @@ export const createTransactionSchema = z.object({
 export const updateTransactionSchema = z.object({
   type: transactionTypeSchema.optional(),
   title: z.string().trim().min(2).max(100).optional(),
-  amount: moneyAmountSchema,
+  amount: moneyAmountSchema.optional(),
   category: z.string().trim().min(1).max(40).optional(),
   description: z.string().trim().max(500).optional(),
   date: z.coerce.date().optional(),

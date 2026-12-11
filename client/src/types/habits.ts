@@ -7,6 +7,7 @@ export interface Habit {
   description?: string;
   frequency: HabitFrequency;
   targetAmount?: number;
+  reminderTime?: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -17,6 +18,7 @@ export interface HabitPayload {
   description?: string;
   frequency: HabitFrequency;
   targetAmount?: number;
+  reminderTime?: string | null;
 }
 
 export interface HabitPagination {

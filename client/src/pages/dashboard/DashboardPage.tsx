@@ -47,6 +47,7 @@ import type {
   HabitProgress,
   RecentTransaction,
 } from "../../types/dashboard";
+import MotivationalInsights from "../../components/dashboard/MotivationalInsights";
 
 // --------------------------------------------------
 // Formatting helpers
@@ -475,6 +476,13 @@ export default function DashboardPage() {
           <SectionError message="Unable to load your financial summary." />
         )}
       </section>
+
+      <MotivationalInsights
+        overview={overview}
+        cashflow={cashflow}
+        habits={habits}
+        goals={goals}
+      />
 
       {/* Cashflow and recent transactions */}
       <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">

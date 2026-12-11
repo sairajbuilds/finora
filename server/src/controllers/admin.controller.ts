@@ -1,4 +1,3 @@
-
 import type { RequestHandler } from "express";
 
 import { Types } from "mongoose";
@@ -10,6 +9,8 @@ import SavingsGoal from "../models/SavingsGoal.js";
 import Feedback from "../models/Feedback.js";
 
 import { adminUserQuerySchema } from "../validators/admin.validator.js";
+import HabitLog from "../models/HabitLog.js";
+import GoalContribution from "../models/GoalContribution.js";
 
 // Platform-wide statistics
 export const getAdminOverview: RequestHandler = async (
@@ -17,6 +18,20 @@ export const getAdminOverview: RequestHandler = async (
   res
 ): Promise<void> => {
   try {
+    const now = new Date();
+
+    const monthStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+    );
+
+    const nextMonthStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+    );
+
+    const thirtyDaysAgo = new Date(
+      now.getTime() - 30 * 24 * 60 * 60 * 1000
+    );
+
     const [
       totalUsers,
       activeUsers,
@@ -24,8 +39,16 @@ export const getAdminOverview: RequestHandler = async (
       totalTransactions,
       totalHabits,
       activeGoals,
+      completedGoals,
       totalFeedback,
       pendingFeedback,
+      habits,
+      habitLogs,
+      monthlyTransactions,
+      transactionActivity,
+      transactionUsers,
+      habitUsers,
+      contributionUsers,
     ] = await Promise.all([
       User.countDocuments(),
       User.countDocuments({ isActive: { $ne: false } }),
@@ -33,9 +56,151 @@ export const getAdminOverview: RequestHandler = async (
       Transaction.countDocuments(),
       Habit.countDocuments(),
       SavingsGoal.countDocuments({ status: "active" }),
+      SavingsGoal.countDocuments({ status: "completed" }),
       Feedback.countDocuments(),
       Feedback.countDocuments({ status: "pending" }),
+
+      Habit.find({
+        isActive: true,
+        createdAt: { $lt: nextMonthStart },
+      }).select("frequency createdAt"),
+
+      HabitLog.find({
+        completedAt: { $gte: monthStart, $lt: nextMonthStart },
+      }).select("habit periodKey"),
+
+      Transaction.countDocuments({
+        date: { $gte: monthStart, $lt: nextMonthStart },
+      }),
+
+      Transaction.aggregate([
+        {
+          $match: {
+            date: { $gte: monthStart, $lt: nextMonthStart },
+          },
+        },
+        {
+          $group: {
+            _id: "$type",
+            totalPaise: { $sum: "$amountPaise" },
+          },
+        },
+      ]),
+
+      Transaction.distinct("user", {
+        date: { $gte: thirtyDaysAgo },
+      }),
+
+      HabitLog.distinct("user", {
+        completedAt: { $gte: thirtyDaysAgo },
+      }),
+
+      GoalContribution.distinct("user", {
+        contributedAt: { $gte: thirtyDaysAgo },
+      }),
     ]);
+
+    // Calculate the expected scheduled periods for active habits.
+    let expectedHabitCompletions = 0;
+
+    for (const habit of habits) {
+      const createdAt = new Date(habit.createdAt);
+      const start = createdAt > monthStart ? createdAt : monthStart;
+
+      if (habit.frequency === "daily") {
+        const startDay = Date.UTC(
+          start.getUTCFullYear(),
+          start.getUTCMonth(),
+          start.getUTCDate()
+        );
+
+        const currentDay = Date.UTC(
+          now.getUTCFullYear(),
+          now.getUTCMonth(),
+          now.getUTCDate()
+        );
+
+        expectedHabitCompletions +=
+          Math.floor((currentDay - startDay) / 86_400_000) + 1;
+      } else if (habit.frequency === "weekly") {
+        const firstMonday = new Date(start);
+        const weekday = firstMonday.getUTCDay() || 7;
+        firstMonday.setUTCDate(
+          firstMonday.getUTCDate() - weekday + 1
+        );
+        firstMonday.setUTCHours(0, 0, 0, 0);
+
+        const currentMonday = new Date(now);
+        const currentWeekday = currentMonday.getUTCDay() || 7;
+        currentMonday.setUTCDate(
+          currentMonday.getUTCDate() - currentWeekday + 1
+        );
+        currentMonday.setUTCHours(0, 0, 0, 0);
+
+        expectedHabitCompletions +=
+          Math.floor(
+            (currentMonday.getTime() - firstMonday.getTime()) /
+              (7 * 86_400_000)
+          ) + 1;
+      } else {
+        expectedHabitCompletions += 1;
+      }
+    }
+
+    const activeHabitIds = new Set(
+      habits.map((habit) => habit._id.toString())
+    );
+
+    const completedHabitCompletions = habitLogs.filter((log) =>
+      activeHabitIds.has(log.habit.toString())
+    ).length;
+
+    const habitCompletionRate =
+      expectedHabitCompletions > 0
+        ? Math.min(
+            100,
+            Math.round(
+              (completedHabitCompletions /
+                expectedHabitCompletions) *
+                100
+            )
+          )
+        : 0;
+
+    const eligibleGoals = activeGoals + completedGoals;
+
+    const savingsGoalCompletionRate =
+      eligibleGoals > 0
+        ? Math.round((completedGoals / eligibleGoals) * 100)
+        : 0;
+
+    // Count distinct users with any recorded activity in the last 30 days.
+    const engagedUserIds = new Set([
+      ...transactionUsers.map(String),
+      ...habitUsers.map(String),
+      ...contributionUsers.map(String),
+    ]);
+
+    const engagedActiveUsers =
+        engagedUserIds.size > 0
+        ? await User.countDocuments({
+        _id: { $in: [...engagedUserIds] },
+        isActive: { $ne: false },
+      })
+      : 0;
+
+const engagementRate =
+  activeUsers > 0
+    ? Math.round((engagedActiveUsers / activeUsers) * 100)
+    : 0;
+
+    const incomePaise =
+      transactionActivity.find((item) => item._id === "income")
+        ?.totalPaise ?? 0;
+
+    const expensePaise =
+      transactionActivity.find((item) => item._id === "expense")
+        ?.totalPaise ?? 0;
 
     res.status(200).json({
       success: true,
@@ -51,6 +216,16 @@ export const getAdminOverview: RequestHandler = async (
         feedback: {
           total: totalFeedback,
           pending: pendingFeedback,
+        },
+        analytics: {
+          habitCompletionRate,
+          savingsGoalCompletionRate,
+          engagementRate,
+          monthlyFinancialActivity: {
+            transactionCount: monthlyTransactions,
+            income: incomePaise / 100,
+            expenses: expensePaise / 100,
+          },
         },
       },
     });

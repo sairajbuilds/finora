@@ -57,6 +57,16 @@ export interface AdminOverview {
     total: number;
     pending: number;
   };
+  analytics: {
+  habitCompletionRate: number;
+  savingsGoalCompletionRate: number;
+  engagementRate: number;
+  monthlyFinancialActivity: {
+    transactionCount: number;
+    income: number;
+    expenses: number;
+  };
+};
 }
 
 export interface AdminOverviewResponse {

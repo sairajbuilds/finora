@@ -9,7 +9,8 @@
     "start": "node dist/server.js",
     "build": "tsc -p tsconfig.json",
     "seed:admin": "tsx src/scripts/seedAdmin.ts",
-    "migrate:money": "tsx src/scripts/migrateMoneyToPaise.ts"
+    "migrate:money": "tsx src/scripts/migrateMoneyToPaise.ts",
+    "seed:demo": "tsx src/scripts/seedDemo.ts"
   },
   "keywords": [],
   "author": "",

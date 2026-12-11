@@ -36,6 +36,16 @@ const initialOverview: AdminOverview = {
     total: 0,
     pending: 0,
   },
+  analytics: {
+  habitCompletionRate: 0,
+  savingsGoalCompletionRate: 0,
+  engagementRate: 0,
+  monthlyFinancialActivity: {
+    transactionCount: 0,
+    income: 0,
+    expenses: 0,
+  },
+},
 };
 
 function MetricCard({
@@ -55,7 +65,9 @@ function MetricCard({
         <div>
           <p className="text-sm font-medium text-zinc-500">{title}</p>
           <p className="mt-3 text-3xl font-bold tracking-tight text-zinc-900">
-            {value.toLocaleString("en-IN")}
+           {title.includes("rate") || title.includes("completion") || title.includes("engagement")
+            ? `${value}%`
+            : value.toLocaleString("en-IN")} 
           </p>
           <p className="mt-1 text-xs text-zinc-400">{description}</p>
         </div>
@@ -115,6 +127,15 @@ export default function AdminOverviewPage() {
       </div>
     );
   }
+  
+  const analytics = overview.analytics ?? initialOverview.analytics;
+
+const formatCurrency = (value: number) =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0,
+  }).format(value);
 
   return (
     <div className="space-y-7">
@@ -196,6 +217,76 @@ export default function AdminOverviewPage() {
           icon={MessageSquare}
         />
       </div>
+
+      <section className="space-y-4">
+  <div>
+    <h2 className="text-lg font-semibold text-zinc-900">
+      Platform performance
+    </h2>
+    <p className="mt-1 text-sm text-zinc-500">
+      Engagement and financial activity across Finora.
+    </p>
+  </div>
+
+  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+    <MetricCard
+      title="Habit completion rate"
+      value={analytics.habitCompletionRate}
+      description="Percentage of expected habit completions this month"
+      icon={CheckCircle2}
+    />
+
+    <MetricCard
+      title="Savings goal completion"
+      value={analytics.savingsGoalCompletionRate}
+      description="Completed goals out of active and completed goals"
+      icon={Target}
+    />
+
+    <MetricCard
+      title="30-day engagement"
+      value={analytics.engagementRate}
+      description="Active users with recorded activity in the last 30 days"
+      icon={Activity}
+    />
+  </div>
+
+  <div className="rounded-2xl border border-zinc-200 bg-white p-6">
+    <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+      <div>
+        <h3 className="font-semibold text-zinc-900">
+          Monthly financial activity
+        </h3>
+        <p className="mt-1 text-sm text-zinc-500">
+          Platform-wide transaction activity for the current month.
+        </p>
+      </div>
+      <span className="text-sm font-medium text-zinc-500">
+        {analytics.monthlyFinancialActivity.transactionCount.toLocaleString("en-IN")} transactions
+      </span>
+    </div>
+
+    <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      <div className="rounded-xl bg-emerald-50 p-5">
+        <p className="text-sm font-medium text-emerald-700">
+          Total income
+        </p>
+        <p className="mt-2 text-2xl font-bold text-emerald-900">
+          {formatCurrency(analytics.monthlyFinancialActivity.income)}
+        </p>
+      </div>
+
+      <div className="rounded-xl bg-red-50 p-5">
+        <p className="text-sm font-medium text-red-700">
+          Total expenses
+        </p>
+        <p className="mt-2 text-2xl font-bold text-red-900">
+          {formatCurrency(analytics.monthlyFinancialActivity.expenses)}
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
 
       <div className="grid gap-5 lg:grid-cols-2">
         <section className="rounded-2xl border border-zinc-200 bg-white p-6">

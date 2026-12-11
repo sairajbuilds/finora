@@ -872,7 +872,7 @@ export default function TransactionsPage() {
               <button
                 type="button"
                 disabled={pagination.page <= 1}
-               onClick={() => setPage((current) => current + 1)}
+               onClick={() => setPage((current) => current - 1)}
                 className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-600 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <ChevronLeft size={16} />

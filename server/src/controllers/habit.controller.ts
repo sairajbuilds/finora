@@ -99,7 +99,7 @@ export const createHabit: RequestHandler = async (
   res
 ): Promise<void> => {
   try {
-    const { name, description, frequency, targetAmount } =
+    const { name, description, frequency, targetAmount, reminderTime } =
       req.body as CreateHabitInput;
 
     const habit = await Habit.create({
@@ -108,6 +108,7 @@ export const createHabit: RequestHandler = async (
       description,
       frequency,
       targetAmount,
+      reminderTime: reminderTime ?? null,
     });
 
     res.status(201).json({
