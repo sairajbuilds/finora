@@ -22,11 +22,23 @@ const seedAdmin = async (): Promise<void> => {
       throw new Error("Admin password must be at least 8 characters");
     }
 
+
     await connectDB();
 
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const escapedEmail = normalizedEmail.replace(
+      /[.*+?^${}()|[\]\\]/g,
+      "\\$&"
+    );
+
     const existingAdmin = await User.findOne({
-      email: email.toLowerCase(),
+      email: {
+        $regex: `^\\s*${escapedEmail}\\s*$`,
+        $options: "i",
+      },
     });
+
 
     if (existingAdmin) {
       throw new Error(
@@ -36,7 +48,7 @@ const seedAdmin = async (): Promise<void> => {
 
     const admin = await User.create({
       name,
-      email,
+      email: normalizedEmail,
       password,
       role: "admin",
       isActive: true,

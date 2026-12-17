@@ -123,7 +123,7 @@ export default function HoldingFormModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5 p-6">
+        <form noValidate onSubmit={handleSubmit} className="space-y-5 p-6">
           {!holding && (
             <div>
               <label className="mb-2 block text-sm font-medium text-zinc-700">

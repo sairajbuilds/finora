@@ -5,6 +5,7 @@ import { Types } from "mongoose";
 import Habit from "../models/Habit.js";
 import HabitLog from "../models/HabitLog.js";
 import { habitQuerySchema } from "../validators/habit.validator.js";
+import { countMonthlyCompletions } from "../utils/habitMetrics.js";
 import type {
   CreateHabitInput,
   UpdateHabitInput,
@@ -343,6 +344,41 @@ export const completeHabit: RequestHandler = async (
   }
 };
 
+export const undoHabitCompletion: RequestHandler = async (
+  req,
+  res
+): Promise<void> => {
+  try {
+    const id = req.params.id;
+    if (typeof id !== "string" || !Types.ObjectId.isValid(id)) {
+      res.status(400).json({ success: false, message: "Invalid habit ID" });
+      return;
+    }
+
+    const habit = await Habit.findOne({
+      _id: id, user: req.user!._id, isActive: true,
+    });
+    if (!habit) {
+      res.status(404).json({ success: false, message: "Active habit not found" });
+      return;
+    }
+
+    const periodKey = getPeriodKey(new Date(), habit.frequency);
+    const log = await HabitLog.findOneAndDelete({
+      user: req.user!._id, habit: habit._id, periodKey,
+    });
+    if (!log) {
+      res.status(404).json({ success: false, message: "No completion exists for the current period" });
+      return;
+    }
+
+    res.status(200).json({ success: true, message: "Current-period completion undone" });
+  } catch (error: unknown) {
+    console.error("Undo habit completion error:", error);
+    res.status(500).json({ success: false, message: "Failed to undo habit completion" });
+  }
+};
+
 export const getHabitHistory: RequestHandler = async (
   req,
   res
@@ -428,14 +464,11 @@ export const getHabitSummary: RequestHandler = async (
     );
 
     // Count completions by their actual completion timestamps.
-    const completedThisMonth = logs.filter((log) => {
-      const completedAt = new Date(log.completedAt);
-
-      return (
-        completedAt >= monthStart &&
-        completedAt < nextMonthStart
-      );
-    }).length;
+    const completedThisMonth = countMonthlyCompletions(
+      logs,
+      monthStart,
+      nextMonthStart
+    );
 
     const totalCompletions = logs.length;
 

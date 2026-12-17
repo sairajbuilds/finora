@@ -23,9 +23,9 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import toast from "react-hot-toast";
-import type { AxiosError } from "axios";
 
 import PageHeader from "../../components/common/PageHeader";
+import { useConfirmDialog } from "../../components/common/ConfirmDialog";
 import api from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 
@@ -36,16 +36,13 @@ import type {
   AdminUserStatusResponse,
 } from "../../types/admin";
 
-interface ApiError {
-  message?: string;
-}
-
 const roleLabel = (role: AdminUser["role"]) =>
   role === "admin" ? "Administrator" : "Member";
 
 export default function AdminUsersPage() {
   const { user: currentUser } = useAuth();
   const queryClient = useQueryClient();
+  const { requestConfirmation, confirmDialog } = useConfirmDialog();
 
   const [search, setSearch] = useState("");
   const [role, setRole] = useState("");
@@ -122,58 +119,35 @@ export default function AdminUsersPage() {
 
   const activity = userDetailsQuery.data?.activity ?? null;
 
-  const handleStatusChange = async (target: AdminUser) => {
+  const handleStatusChange = (target: AdminUser) => {
     const nextStatus = !target.isActive;
-
     if (target._id === currentUser?.id && !nextStatus) {
       toast.error("You cannot deactivate your own account");
       return;
     }
 
-    const confirmed = window.confirm(
-      `Are you sure you want to ${
-        nextStatus ? "activate" : "deactivate"
-      } ${target.name}'s account?`
-    );
-
-    if (!confirmed) return;
-
-    setUpdatingId(target._id);
-
-    try {
-      const response = await api.patch<AdminUserStatusResponse>(
-        `/admin/users/${target._id}/status`,
-        { isActive: nextStatus }
-      );
-
-      const updatedUser = response.data.data;
-
-      // Keep the selected user's details in sync.
-      setSelectedUser((current) =>
-        current?._id === updatedUser._id ? updatedUser : current
-      );
-
-      // Refresh the affected admin queries.
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: ["user", currentUser?.id, "admin", "users"],
-        }),
-        queryClient.invalidateQueries({
-          queryKey: ["user", currentUser?.id, "admin", "overview"],
-        }),
-      ]);
-
-      toast.success(response.data.message);
-    } catch (error) {
-      const axiosError = error as AxiosError<ApiError>;
-
-      toast.error(
-        axiosError.response?.data?.message ||
-          "Failed to update account status"
-      );
-    } finally {
-      setUpdatingId(null);
-    }
+    requestConfirmation({
+      title: `${nextStatus ? "Activate" : "Deactivate"} account?`,
+      message: `Are you sure you want to ${nextStatus ? "activate" : "deactivate"} ${target.name}'s account?`,
+      confirmLabel: nextStatus ? "Activate account" : "Deactivate account",
+      onConfirm: async () => {
+        setUpdatingId(target._id);
+        try {
+          const response = await api.patch<AdminUserStatusResponse>(`/admin/users/${target._id}/status`, { isActive: nextStatus });
+          const updatedUser = response.data.data;
+          setSelectedUser((current) => current?._id === updatedUser._id ? updatedUser : current);
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: usersQueryKey }),
+            queryClient.invalidateQueries({ queryKey: ["user", currentUser?.id, "admin", "overview"] }),
+          ]);
+          toast.success(`Account ${nextStatus ? "activated" : "deactivated"}`);
+        } catch {
+          toast.error("Could not update account status.");
+        } finally {
+          setUpdatingId(null);
+        }
+      },
+    });
   };
 
   const inputClass =
@@ -473,6 +447,8 @@ export default function AdminUsersPage() {
           </>
         )}
       </section>
+
+      {confirmDialog}
 
       {/* User details modal */}
       {selectedUser && (

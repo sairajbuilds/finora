@@ -56,6 +56,7 @@ export default function TransactionFormModal({
   const [description, setDescription] = useState(
     transaction?.description ?? ""
   );
+  const [error, setError] = useState("");
   const [date, setDate] = useState(
     transaction
       ? format(new Date(transaction.date), "yyyy-MM-dd")
@@ -67,10 +68,23 @@ export default function TransactionFormModal({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setError("");
 
     const parsedAmount = Number(amount);
-
+    if (title.trim().length < 2) {
+      setError("Enter a title with at least 2 characters.");
+      return;
+    }
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setError("Enter a valid amount greater than ₹0.");
+      return;
+    }
+    if (Math.round(parsedAmount * 100) !== parsedAmount * 100) {
+      setError("Amount can have a maximum of 2 decimal places.");
+      return;
+    }
+    if (!category.trim()) {
+      setError("Choose or enter a category.");
       return;
     }
 
@@ -117,7 +131,15 @@ export default function TransactionFormModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5 p-6">
+        <form noValidate onSubmit={handleSubmit} className="space-y-5 p-6">
+          {error && (
+            <p
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+            >
+              {error}
+            </p>
+          )}
           <div>
             <label className="mb-2 block text-sm font-medium text-zinc-700">
               Transaction type

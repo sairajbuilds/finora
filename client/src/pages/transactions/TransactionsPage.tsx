@@ -31,6 +31,7 @@ import toast from "react-hot-toast";
 import PageHeader from "../../components/common/PageHeader";
 import api from "../../lib/api";
 import TransactionFormModal from "../../components/transactions/TransactionFormModal";
+import { useConfirmDialog } from "../../components/common/ConfirmDialog";
 import { useAuth } from "../../context/AuthContext";
 import MonthlySpendingReport from "../../components/transactions/MonthlySpendingRoute";
 
@@ -370,6 +371,7 @@ function TransactionDetailsModal({
 export default function TransactionsPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const { requestConfirmation, confirmDialog } = useConfirmDialog();
 
   const userId = user?.id;
 
@@ -517,34 +519,25 @@ export default function TransactionsPage() {
     }
   }
 
-  async function handleDelete(transaction: Transaction) {
-    const confirmed = window.confirm(
-      `Delete "${transaction.title}"? This action cannot be undone.`
-    );
-
-    if (!confirmed) return;
-
-    try {
-      await api.delete(`/transactions/${transaction._id}`);
-      toast.success("Transaction deleted successfully.");
-
-      if (transactions.length === 1 && page > 1) {
-        setPage((current) => current - 1);
-      }
-
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: ["user", userId, "transactions"],
-        }),
-        queryClient.invalidateQueries({
-          queryKey: ["user", userId, "dashboard"],
-        }),
-      ]);
-    } catch (deleteError: unknown) {
-      toast.error(
-        getErrorMessage(deleteError, "Unable to delete transaction.")
-      );
-    }
+  function handleDelete(transaction: Transaction) {
+    requestConfirmation({
+      title: "Delete transaction?",
+      message: `Delete "${transaction.title}"? This action cannot be undone.`,
+      confirmLabel: "Delete transaction",
+      onConfirm: async () => {
+        try {
+          await api.delete(`/transactions/${transaction._id}`);
+          toast.success("Transaction deleted successfully.");
+          if (transactions.length === 1 && page > 1) setPage((current) => current - 1);
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["user", userId, "transactions"] }),
+            queryClient.invalidateQueries({ queryKey: ["user", userId, "dashboard"] }),
+          ]);
+        } catch (deleteError: unknown) {
+          toast.error(getErrorMessage(deleteError, "Unable to delete transaction."));
+        }
+      },
+    });
   }
 
   function clearFilters() {
@@ -896,6 +889,8 @@ export default function TransactionsPage() {
           </div>
         )}
       </section>
+
+      {confirmDialog}
 
       {/* Transaction details */}
       {viewingTransaction && (
