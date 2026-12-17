@@ -7,6 +7,7 @@ import Habit from "../models/Habit.js";
 import HabitLog from "../models/HabitLog.js";
 import SavingsGoal from "../models/SavingsGoal.js";
 import { fromPaise } from "../utils/money.js";
+import { countMonthlyCompletions } from "../utils/habitMetrics.js";
 
 export const getDashboardOverview: RequestHandler = async (
   req,
@@ -207,14 +208,20 @@ export const getHabitProgress: RequestHandler = async (
       isActive: true,
     }).sort({ createdAt: -1 });
 
-    const startOfMonth = new Date();
-    startOfMonth.setUTCDate(1);
-    startOfMonth.setUTCHours(0, 0, 0, 0);
+    const now = new Date();
+    const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const startOfNextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
 
     const logs = await HabitLog.find({
       user: userId,
-      completedAt: { $gte: startOfMonth },
+      completedAt: { $gte: startOfMonth, $lt: startOfNextMonth },
     }).sort({ completedAt: -1 });
+
+    const completedThisMonthTotal = countMonthlyCompletions(
+      logs,
+      startOfMonth,
+      startOfNextMonth
+    );
 
     const progress = habits.map((habit) => {
       const habitLogs = logs.filter(
@@ -232,7 +239,10 @@ export const getHabitProgress: RequestHandler = async (
 
     res.status(200).json({
       success: true,
-      data: progress,
+      data: {
+        habits: progress,
+        completedThisMonth: completedThisMonthTotal,
+      },
     });
   } catch (error: unknown) {
     console.error("Habit progress error:", error);

@@ -98,7 +98,7 @@ export default function GoalFormModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5 p-6">
+        <form noValidate onSubmit={handleSubmit} className="space-y-5 p-6">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-zinc-700">
               Goal name

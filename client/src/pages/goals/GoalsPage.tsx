@@ -26,6 +26,7 @@ import api from "../../lib/api";
 import GoalFormModal from "../../components/goals/GoalFormModal";
 import ContributionModal from "../../components/goals/ContributionModal";
 import ContributionHistoryModal from "../../components/goals/ContributionHistoryModal";
+import { useConfirmDialog } from "../../components/common/ConfirmDialog";
 import { useAuth } from "../../context/AuthContext";
 import type {
   ContributionPayload,
@@ -92,6 +93,7 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 export default function GoalsPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const { requestConfirmation, confirmDialog } = useConfirmDialog();
   const userId = user?.id;
 
   const [activeTab, setActiveTab] = useState<GoalTab>("all");
@@ -311,56 +313,39 @@ export default function GoalsPage() {
     }
   };
 
-  const handleCancelGoal = async (goal: SavingsGoal) => {
-    const confirmed = window.confirm(
-      `Cancel "${goal.name}"? You won't be able to add further contributions.`
-    );
-
-    if (!confirmed) return;
-
-    try {
-      await api.patch(`/goals/${goal._id}`, {
-        status: "cancelled",
-      });
-
-      toast.success("Goal cancelled");
-
-      await invalidateGoalData(goal._id);
-    } catch (requestError) {
-      toast.error(
-        getErrorMessage(requestError, "Could not cancel goal.")
-      );
-    }
+  const handleCancelGoal = (goal: SavingsGoal) => {
+    requestConfirmation({
+      title: "Cancel savings goal?",
+      message: `Cancel "${goal.name}"? You won't be able to add further contributions.`,
+      confirmLabel: "Cancel goal",
+      onConfirm: async () => {
+        try {
+          await api.patch(`/goals/${goal._id}`, { status: "cancelled" });
+          toast.success("Goal cancelled");
+          await invalidateGoalData(goal._id);
+        } catch (requestError) {
+          toast.error(getErrorMessage(requestError, "Could not cancel goal."));
+        }
+      },
+    });
   };
 
-  const handleDeleteGoal = async (goal: SavingsGoal) => {
-    const confirmed = window.confirm(
-      `Delete "${goal.name}" and its entire contribution history? This cannot be undone.`
-    );
-
-    if (!confirmed) return;
-
-    try {
-      await api.delete(`/goals/${goal._id}`);
-
-      toast.success("Goal and contribution history deleted");
-
-      queryClient.removeQueries({
-        queryKey: [
-          "user",
-          userId,
-          "goals",
-          "contributions",
-          goal._id,
-        ],
-      });
-
-      await invalidateGoalData();
-    } catch (requestError) {
-      toast.error(
-        getErrorMessage(requestError, "Could not delete goal.")
-      );
-    }
+  const handleDeleteGoal = (goal: SavingsGoal) => {
+    requestConfirmation({
+      title: "Delete savings goal?",
+      message: `Delete "${goal.name}" and its entire contribution history? This cannot be undone.`,
+      confirmLabel: "Delete goal",
+      onConfirm: async () => {
+        try {
+          await api.delete(`/goals/${goal._id}`);
+          toast.success("Goal and contribution history deleted");
+          queryClient.removeQueries({ queryKey: ["user", userId, "goals", "contributions", goal._id] });
+          await invalidateGoalData();
+        } catch (requestError) {
+          toast.error(getErrorMessage(requestError, "Could not delete goal."));
+        }
+      },
+    });
   };
 
   const openCreateModal = () => {
@@ -619,6 +604,8 @@ export default function GoalsPage() {
           )}
         </div>
       </section>
+
+      {confirmDialog}
 
       {/* Modals */}
       {isGoalModalOpen && (

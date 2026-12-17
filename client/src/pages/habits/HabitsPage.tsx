@@ -28,6 +28,7 @@ import PageHeader from "../../components/common/PageHeader";
 import api from "../../lib/api";
 import HabitFormModal from "../../components/habits/HabitFormModal";
 import HabitHistoryModal from "../../components/habits/HabitHistoryModal";
+import { useConfirmDialog } from "../../components/common/ConfirmDialog";
 import { useAuth } from "../../context/AuthContext";
 
 import type {
@@ -103,6 +104,7 @@ function HabitSkeleton() {
 export default function HabitsPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const { requestConfirmation, confirmDialog } = useConfirmDialog();
   const userId = user?.id;
 
   const [status, setStatus] = useState<HabitStatus>("active");
@@ -190,7 +192,7 @@ export default function HabitsPage() {
           data: { logs: { periodKey: string }[] };
         }>(`/habits/${habit._id}/history`);
 
-        return response.data;
+        return response.data.data;
       },
       enabled: Boolean(userId),
     })),
@@ -200,7 +202,7 @@ export default function HabitsPage() {
   const completedThisPeriod: Record<string, boolean> = {};
 
   habits.forEach((habit, index) => {
-    const history = historyQueries[index]?.data?.data;
+    const history = historyQueries[index]?.data;
     const currentKey = getHabitPeriodKey(new Date(), habit.frequency);
 
     completedThisPeriod[habit._id] =
@@ -445,26 +447,35 @@ export default function HabitsPage() {
     }
   }
 
-  async function handleArchive(habit: Habit) {
-    const confirmed = window.confirm(
-      `Archive "${habit.name}"? Its completion history will be preserved.`
-    );
-
-    if (!confirmed) return;
-
+  async function handleUndoCompletion(habit: Habit) {
     try {
-      await api.delete(`/habits/${habit._id}`);
-
-      toast.success("Habit archived successfully.");
-
-      if (habits.length === 1 && page > 1) {
-        setPage((previous) => previous - 1);
-      }
-
+      setCompletingId(habit._id);
+      await api.delete(`/habits/${habit._id}/complete`);
+      toast.success("Current-period completion undone.");
       await invalidateHabitData(habit._id);
     } catch (err: unknown) {
-      toast.error(getErrorMessage(err, "Unable to archive habit."));
+      toast.error(getErrorMessage(err, "Unable to undo this completion."));
+    } finally {
+      setCompletingId(null);
     }
+  }
+
+  async function handleArchive(habit: Habit) {
+    requestConfirmation({
+      title: "Archive habit?",
+      message: `Archive "${habit.name}"? Its completion history will be preserved.`,
+      confirmLabel: "Archive habit",
+      onConfirm: async () => {
+        try {
+          await api.delete(`/habits/${habit._id}`);
+          toast.success("Habit archived successfully.");
+          if (habits.length === 1 && page > 1) setPage((previous) => previous - 1);
+          await invalidateHabitData(habit._id);
+        } catch (err: unknown) {
+          toast.error(getErrorMessage(err, "Unable to archive habit."));
+        }
+      },
+    });
   }
 
   async function handleRestore(habit: Habit) {
@@ -750,29 +761,24 @@ export default function HabitsPage() {
                   <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-4">
                     {status === "active" ? (
                       <>
-                        <button
-                          onClick={() => void handleComplete(habit)}
-                          disabled={isCompleted || isCompleting}
-                          className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed ${
-                            isCompleted
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60"
-                          }`}
-                        >
-                          {isCompleted ? (
-                            <>
-                              <Check size={16} />
-                              Completed
-                            </>
-                          ) : isCompleting ? (
-                            "Saving..."
-                          ) : (
-                            <>
-                              <Check size={16} />
-                              Mark complete
-                            </>
-                          )}
-                        </button>
+                        {isCompleted ? (
+                          <button
+                            onClick={() => void handleUndoCompletion(habit)}
+                            disabled={isCompleting}
+                            className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-sm font-medium text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-60"
+                          >
+                            <Check size={16} />
+                            {isCompleting ? "Updating..." : "Undo completion"}
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => void handleComplete(habit)}
+                            disabled={isCompleting}
+                            className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-3 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {isCompleting ? "Saving..." : <><Check size={16} />Mark complete</>}
+                          </button>
+                        )}
 
                         <button
                           onClick={() => void handleArchive(habit)}
@@ -854,6 +860,8 @@ export default function HabitsPage() {
           onSubmit={handleSave}
         />
       )}
+
+      {confirmDialog}
 
       {/* History modal */}
       {historyHabit && (

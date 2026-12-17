@@ -37,6 +37,7 @@ import toast from "react-hot-toast";
 import PageHeader from "../../components/common/PageHeader";
 import api from "../../lib/api";
 import HoldingFormModal from "../../components/wealth/HoldingFormModal";
+import { useConfirmDialog } from "../../components/common/ConfirmDialog";
 import { useAuth } from "../../context/AuthContext";
 import type {
   Holding,
@@ -120,6 +121,7 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 export default function WealthPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const { requestConfirmation, confirmDialog } = useConfirmDialog();
   const userId = user?.id;
 
   const [activeTab, setActiveTab] = useState<HoldingTab>("all");
@@ -353,24 +355,21 @@ export default function WealthPage() {
     }
   };
 
-  const handleDeleteHolding = async (holding: Holding) => {
-    const confirmed = window.confirm(
-      `Delete "${holding.name}" from your wealth portfolio?`
-    );
-
-    if (!confirmed) return;
-
-    try {
-      await api.delete(`/wealth/holdings/${holding._id}`);
-
-      toast.success("Holding deleted");
-
-      await invalidateWealthData();
-    } catch (requestError) {
-      toast.error(
-        getErrorMessage(requestError, "Could not delete holding.")
-      );
-    }
+  const handleDeleteHolding = (holding: Holding) => {
+    requestConfirmation({
+      title: "Delete holding?",
+      message: `Delete "${holding.name}" from your wealth portfolio?`,
+      confirmLabel: "Delete holding",
+      onConfirm: async () => {
+        try {
+          await api.delete(`/wealth/holdings/${holding._id}`);
+          toast.success("Holding deleted");
+          await invalidateWealthData();
+        } catch (requestError) {
+          toast.error(getErrorMessage(requestError, "Could not delete holding."));
+        }
+      },
+    });
   };
 
   const handleCreateSnapshot = async () => {
@@ -492,7 +491,7 @@ export default function WealthPage() {
                   Net worth history
                 </h2>
                 <p className="mt-1 text-sm text-zinc-500">
-                  Track your financial position across recorded snapshots.
+                  Recorded net-worth snapshots over time. This chart is not live.
                 </p>
               </div>
               <span className="text-xs text-zinc-400">
@@ -772,6 +771,8 @@ export default function WealthPage() {
           </section>
         </>
       )}
+
+      {confirmDialog}
 
       {isModalOpen && (
         <HoldingFormModal

@@ -7,6 +7,7 @@ import {
   updateHabit,
   deleteHabit,
   completeHabit,
+  undoHabitCompletion,
   getHabitHistory,
   getHabitSummary,
 } from "../controllers/habit.controller.js";
@@ -32,6 +33,7 @@ router.route("/")
   .post(validate(createHabitSchema), createHabit);
 
 router.post("/:id/complete", validate(completeHabitSchema), completeHabit);
+router.delete("/:id/complete", undoHabitCompletion);
 router.get("/:id/history", getHabitHistory);
 
 router.route("/:id")

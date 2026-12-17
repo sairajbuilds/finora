@@ -68,17 +68,55 @@ const getPeriodKey = (
 const seedDemo = async (): Promise<void> => {
   const password = process.env.DEMO_USER_PASSWORD;
 
-  if (!password || password.length < 8) {
-    throw new Error(
-      "Set DEMO_USER_PASSWORD in server/.env (minimum 8 characters)"
-    );
-  }
+if (!password || password.length < 8) {
+  throw new Error(
+    "Set DEMO_USER_PASSWORD in server/.env (minimum 8 characters)"
+  );
+}
 
-  await connectDB();
+const mongoUri = process.env.MONGODB_URI;
 
-  console.log("Preparing the dedicated demo account...");
+if (!mongoUri) {
+  throw new Error("MONGODB_URI must be configured");
+}
 
-  let user = await User.findOne({ email: DEMO_EMAIL });
+const parsedUri = new URL(mongoUri);
+const databaseName = parsedUri.pathname.replace(/^\/+/, "").split("/")[0];
+
+const isLocalDatabase = ["localhost", "127.0.0.1", "::1"].includes(
+  parsedUri.hostname
+);
+
+const isApprovedAtlasDev =
+  parsedUri.hostname === "cluster0.n6tipco.mongodb.net" &&
+  databaseName === "finora_dev" &&
+  process.env.DEMO_SEED_ALLOW_ATLAS === "true";
+
+if (!isLocalDatabase && !isApprovedAtlasDev) {
+  throw new Error(
+    "Demo seeding is restricted to local MongoDB or explicitly approved finora_dev Atlas database."
+  );
+}
+
+if (
+  !databaseName ||
+  process.env.DEMO_SEED_CONFIRM_DATABASE !== databaseName
+) {
+  throw new Error(
+    `Set DEMO_SEED_CONFIRM_DATABASE=${databaseName || "<database-name>"} to confirm the target database.`
+  );
+}
+
+await connectDB();
+
+console.log("Preparing the dedicated demo account...");
+
+let user = await User.findOne({
+  email: {
+    $regex: "^\\s*demo@finora\\.app\\s*$",
+    $options: "i",
+  },
+});
 
   if (user && user.role !== "user") {
     throw new Error(

@@ -11,6 +11,7 @@ import Feedback from "../models/Feedback.js";
 import { adminUserQuerySchema } from "../validators/admin.validator.js";
 import HabitLog from "../models/HabitLog.js";
 import GoalContribution from "../models/GoalContribution.js";
+import { getActiveHabitIds } from "../utils/habitMetrics.js";
 
 // Platform-wide statistics
 export const getAdminOverview: RequestHandler = async (
@@ -61,9 +62,8 @@ export const getAdminOverview: RequestHandler = async (
       Feedback.countDocuments({ status: "pending" }),
 
       Habit.find({
-        isActive: true,
         createdAt: { $lt: nextMonthStart },
-      }).select("frequency createdAt"),
+      }).select("frequency createdAt isActive"),
 
       HabitLog.find({
         completedAt: { $gte: monthStart, $lt: nextMonthStart },
@@ -100,10 +100,16 @@ export const getAdminOverview: RequestHandler = async (
       }),
     ]);
 
+    // This platform KPI intentionally evaluates currently active habits only.
+    const activeHabitIds = getActiveHabitIds(habits);
+    const activeHabits = habits.filter((habit) =>
+      activeHabitIds.has(habit._id.toString())
+    );
+
     // Calculate the expected scheduled periods for active habits.
     let expectedHabitCompletions = 0;
 
-    for (const habit of habits) {
+    for (const habit of activeHabits) {
       const createdAt = new Date(habit.createdAt);
       const start = createdAt > monthStart ? createdAt : monthStart;
 
@@ -146,10 +152,6 @@ export const getAdminOverview: RequestHandler = async (
         expectedHabitCompletions += 1;
       }
     }
-
-    const activeHabitIds = new Set(
-      habits.map((habit) => habit._id.toString())
-    );
 
     const completedHabitCompletions = habitLogs.filter((log) =>
       activeHabitIds.has(log.habit.toString())

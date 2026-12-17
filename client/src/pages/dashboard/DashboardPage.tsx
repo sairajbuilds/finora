@@ -264,7 +264,9 @@ export default function DashboardPage() {
   const habitsQuery = useQuery({
     queryKey: ["user", userId, "dashboard", "habit-progress"],
     queryFn: async () => {
-      const response = await api.get<ApiEnvelope<HabitProgress[]>>(
+      const response = await api.get<
+        ApiEnvelope<{ habits: HabitProgress[]; completedThisMonth: number }>
+      >(
         "/dashboard/habit-progress"
       );
       return response.data.data;
@@ -286,7 +288,8 @@ export default function DashboardPage() {
   const overview = overviewQuery.data ?? null;
   const cashflow = cashflowQuery.data ?? [];
   const transactions = transactionsQuery.data ?? [];
-  const habits = habitsQuery.data ?? [];
+  const habits = habitsQuery.data?.habits ?? [];
+  const completedHabitsThisMonth = habitsQuery.data?.completedThisMonth ?? 0;
   const goals = goalsQuery.data ?? [];
 
   const errors = {
@@ -753,7 +756,7 @@ export default function DashboardPage() {
         <section className="min-w-0 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
           <SectionHeader
             title="Financial habits"
-            description="Your habit activity this month"
+            description={`${completedHabitsThisMonth} total completions this month, including archived habits` }
             action={
               <Link
                 to="/habits"

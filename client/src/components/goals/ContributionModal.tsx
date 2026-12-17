@@ -67,7 +67,7 @@ export default function ContributionModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5 p-6">
+        <form noValidate onSubmit={handleSubmit} className="space-y-5 p-6">
           <div className="rounded-xl bg-violet-50 p-4">
             <div className="flex justify-between text-sm">
               <span className="text-zinc-600">Already saved</span>

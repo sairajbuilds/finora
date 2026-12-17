@@ -18,24 +18,31 @@ export default function HabitHistoryModal({
   habit,
   onClose,
 }: HabitHistoryModalProps) {
-  const historyQuery = useQuery({
-    queryKey: [
-      "user",
-      habit.user,
-      "habits",
-      "history",
-      habit._id,
-    ],
-    queryFn: async () => {
-      const response = await api.get<HabitHistoryResponse>(
-        `/habits/${habit._id}/history`
-      );
+const historyQuery = useQuery({
+  queryKey: [
+    "user",
+    habit.user,
+    "habits",
+    "history",
+    habit._id,
+  ],
+  queryFn: async () => {
+    console.log("HISTORY QUERY FUNCTION EXECUTED");
 
-      return response.data.data;
-    },
-  });
+    const response = await api.get<HabitHistoryResponse>(
+  `/habits/${habit._id}/history`
+);
+
+    return response.data.data;
+  },
+  staleTime: 0,
+  gcTime: 0,
+  refetchOnMount: "always",
+});
 
   const history = historyQuery.data ?? null;
+  console.log("Habit history query data:", historyQuery.data);
+console.log("Habit history stats:", historyQuery.data?.stats);
   const isLoading = historyQuery.isPending;
   const error = historyQuery.isError
     ? axios.isAxiosError<{ message?: string }>(historyQuery.error)
