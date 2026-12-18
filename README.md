@@ -2,7 +2,7 @@
 
 **Finora** is a financial habit builder and wealth growth tracker. It helps users understand their financial activity, build consistent money habits, work towards savings goals, and monitor their wealth over time.
 
-[Live application](https://finora-five-pi.vercel.app/) · [Backend API](https://finora-api-jro7.onrender.com/) · [GitHub repository](https://github.com/sairajbuilds/finora)
+[Live application](https://finora-five-pi.vercel.app/)
 
 ---
 
